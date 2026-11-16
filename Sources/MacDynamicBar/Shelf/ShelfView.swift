@@ -39,7 +39,7 @@ struct ShelfView: View {
         ScrollView {
           LazyVGrid(columns: [GridItem(.adaptive(minimum: 82), alignment: .top)], spacing: 12) {
             ForEach(shelf.items) { item in
-              card(item).onDrag { shelf.dragProvider(item.id) }
+              card(item)
             }
           }.padding(.bottom, 12)
         }
@@ -47,21 +47,33 @@ struct ShelfView: View {
     }.foregroundStyle(.white).padding(.horizontal, 28).padding(.top, 6).padding(.bottom, 14)
   }
   private func card(_ item: ShelfItem) -> some View {
-    VStack(spacing: 4) {
+    let thumbnail = shelf.thumbnails[item.id]
+    return VStack(spacing: 4) {
       Button {
         shelf.open(item.id)
       } label: {
-        Group {
-          if let image = shelf.thumbnails[item.id] {
-            Image(nsImage: image).resizable().scaledToFit()
-          } else {
-            Image(systemName: item.problem == nil ? "doc" : "exclamationmark.triangle")
-              .font(.system(size: 29, weight: .light)).foregroundStyle(.secondary)
+        VStack(spacing: 4) {
+          Group {
+            if let thumbnail {
+              Image(nsImage: thumbnail).resizable().scaledToFit()
+            } else {
+              Image(systemName: item.problem == nil ? "doc" : "exclamationmark.triangle")
+                .font(.system(size: 29, weight: .light)).foregroundStyle(.secondary)
+            }
+          }.frame(width: 48, height: 48)
+          Text(item.name).font(.system(size: 10, weight: .medium)).lineLimit(2)
+            .multilineTextAlignment(.center).frame(maxWidth: .infinity)
+        }
+      }
+      .buttonStyle(.plain).disabled(item.url == nil).accessibilityLabel("Open " + item.name)
+      .overlay {
+        if item.url != nil {
+          ShelfFileDragView(thumbnail: thumbnail, file: { shelf.fileForDragging(item.id) }) {
+            shelf.open(item.id)
           }
-        }.frame(width: 48, height: 48).contentShape(Rectangle())
-      }.buttonStyle(.plain).disabled(item.url == nil).accessibilityLabel("Open " + item.name)
-      Text(item.name).font(.system(size: 10, weight: .medium)).lineLimit(2)
-        .multilineTextAlignment(.center).frame(maxWidth: .infinity)
+          .accessibilityHidden(true)
+        }
+      }
       HStack(spacing: 10) {
         Button {
           shelf.airDrop(item.id)

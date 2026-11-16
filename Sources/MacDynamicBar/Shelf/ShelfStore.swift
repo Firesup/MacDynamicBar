@@ -193,19 +193,14 @@ import UniformTypeIdentifiers
       add(urls)
     }
   }
-  func dragProvider(_ id: UUID) -> NSItemProvider {
-    guard let record = records.first(where: { $0.id == id }),
-      let lease = try? access.resolve(record.bookmark)
-    else { return NSItemProvider() }
-    let provider = NSItemProvider()
-    // The provider owns this independent lease until the drag is released.
-    provider.registerDataRepresentation(
-      forTypeIdentifier: UTType.fileURL.identifier, visibility: .all
-    ) { completion in
-      completion(lease.url.dataRepresentation, nil)
+  func fileForDragging(_ id: UUID) -> ShelfFileLease? {
+    guard active, let record = records.first(where: { $0.id == id }) else { return nil }
+    do {
+      return try access.resolve(record.bookmark)
+    } catch {
+      self.error = "Couldn’t drag “\(record.name)”. " + error.localizedDescription
       return nil
     }
-    return provider
   }
   func open(_ id: UUID) {
     guard let url = leases[id]?.url else { return }

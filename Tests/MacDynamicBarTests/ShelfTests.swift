@@ -146,7 +146,7 @@ private func shelfURL(_ name: String) -> URL {
   restored.stop()
 }
 
-@Test @MainActor func shelfImportsAndExportsOnlyFileURLProviders() async throws {
+@Test @MainActor func shelfImportsFileURLProvidersAndResolvesFilesForNativeDragging() async throws {
   let persistence = MemoryShelfPersistence()
   let access = TestShelfAccess()
   let shelf = ShelfStore(persistence: persistence, access: access, generatesThumbnails: false)
@@ -155,13 +155,9 @@ private func shelfURL(_ name: String) -> URL {
   let provider = NSItemProvider(object: input as NSURL)
   await shelf.importFiles([provider])
   #expect(shelf.items.first?.name == "Dropped.txt")
-  let outgoing = shelf.dragProvider(try #require(shelf.items.first?.id))
-  let data: Data? = await withCheckedContinuation { continuation in
-    outgoing.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, _ in
-      continuation.resume(returning: data)
-    }
-  }
-  #expect(data.flatMap { URL(dataRepresentation: $0, relativeTo: nil) } == input)
+  let id = try #require(shelf.items.first?.id)
+  let outgoing = try #require(shelf.fileForDragging(id))
+  #expect(outgoing.url == input)
   #expect(!shelf.importing)
   shelf.stop()
 }
