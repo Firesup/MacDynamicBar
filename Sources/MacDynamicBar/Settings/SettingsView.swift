@@ -231,6 +231,7 @@ struct MinnowSettingsView: View {
         Toggle("Enable Island", isOn: $settings.islandEnabled)
         Divider()
         Toggle("Hide in Fullscreen", isOn: $settings.hideFullscreen)
+          .help("Hide on displays with a full-screen window. The island always hides in Mission Control and App Exposé.")
         Divider()
         Toggle("Menu Bar Icon", isOn: $settings.showMenuBar)
         Divider()

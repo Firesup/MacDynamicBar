@@ -26,7 +26,9 @@ final class IslandPanel: NSPanel {
     collectionBehavior = [
       .canJoinAllSpaces,
       .fullScreenAuxiliary,
-      .stationary,
+      // Let macOS omit the overlay from Mission Control immediately, before
+      // the visibility monitor observes Dock's overview windows.
+      .transient,
     ]
 
     hidesOnDeactivate = false

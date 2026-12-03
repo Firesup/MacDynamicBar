@@ -94,7 +94,7 @@ import Testing
   #expect(
     FullscreenVisibility.matches(
       window: CGRect(x: 1440, y: -82, width: 1920, height: 1042), display: display,
-      systemFullscreen: true))
+      topInset: 38))
   #expect(
     !FullscreenVisibility.matches(
       window: CGRect(x: 0, y: 0, width: 1920, height: 1080), display: display))

@@ -248,7 +248,7 @@ func compactLockCardRendersGlassAndFrostedWithoutStartingAnotherMediaSession() a
   defer { player.stop() }
   let view = HStack(spacing: 20) {
     ForEach([true, false], id: \.self) { glass in
-      LockScreenPlayerView(player: player, useGlass: glass, togglePlayback: {})
+      LockScreenPlayerView(player: player, useGlass: glass, perform: { _ in })
         .frame(width: 380, height: 164)
     }
   }.padding(20).background(Color.gray)

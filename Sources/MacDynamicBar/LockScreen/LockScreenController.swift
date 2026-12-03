@@ -203,7 +203,7 @@ struct LockSessionSnapshot {
       created.animationBehavior = .none
       let hosting = LockCardHostingView(rootView: LockScreenPlayerView(
         player: session.player, useGlass: settings.lockScreenGlass,
-        togglePlayback: { [weak self] in self?.togglePlayback() })
+        perform: { [weak self] in self?.performPlaybackAction($0) })
         .frame(width: frame.width, height: frame.height))
       hosting.sizingOptions = []
       hosting.frame = CGRect(origin: .zero, size: frame.size)
@@ -263,19 +263,25 @@ struct LockSessionSnapshot {
     }
   }
 
-  private func togglePlayback() {
-    let observed = snapshot()
+  private func performPlaybackAction(_ action: LockScreenPlaybackAction) {
     guard pendingControl == nil else { return }
-    guard hasPlacedPlayer, observed.permitsPlacement, session.player.canControlPlayback,
+    guard hasPlacedPlayer, snapshot().permitsPlacement, session.player.canControlPlayback,
       let source = session.player.captureTarget.source else {
       logger.info("button rejected: lock/placement/playback unavailable")
       return
     }
+    switch action {
+    case .previous: session.player.previous()
+    case .toggle: togglePlayback(source: source)
+    case .next: session.player.next()
+    }
+  }
+
+  private func togglePlayback(source: MusicSource) {
     let id = UUID().uuidString
     let before = session.player.isPlaying
     logger.info("button request=\(id, privacy: .public) locked=true source=\(source.rawValue, privacy: .public) playingBefore=\(before) expectedPlaying=\(!before)")
     session.player.togglePlayback()
-    pendingControl?.cancel()
     pendingControl = Task { @MainActor [weak self] in
       defer { self?.pendingControl = nil }
       // Observe a real source state change; never optimistically flip the icon.

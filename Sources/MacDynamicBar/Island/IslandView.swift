@@ -90,6 +90,7 @@ struct IslandView: View {
       .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: state.isExpanded)
       .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: popups.active?.id)
     }
+    .font(.system(size: 13, weight: .regular, design: .default))
     .environment(\.islandTextContrast, textContrast)
     .environment(\.colorScheme, .dark)
     .onChange(of: state.isExpanded) { _, expanded in

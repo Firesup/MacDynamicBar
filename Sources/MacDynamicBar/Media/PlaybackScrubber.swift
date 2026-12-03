@@ -114,7 +114,7 @@ struct PlaybackScrubber: View {
         Text("-" + timeLabel(max(0, player.duration - displayed)))
           .frame(width: 40, alignment: .trailing)
       }
-      .font(.system(size: 11, weight: .semibold, design: .rounded))
+      .font(.system(size: 11, weight: .regular, design: .default))
       .monospacedDigit().foregroundStyle(textContrast.secondary).frame(height: 16)
       .shadow(color: .black.opacity(textContrast.shadowOpacity), radius: 1, y: 1)
     }

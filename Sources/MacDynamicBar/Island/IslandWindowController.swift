@@ -6,7 +6,7 @@ import SwiftUI
 
 @MainActor
 final class IslandWindowController {
-  private static let shelfApproachDistance: CGFloat = 80
+  private static let shelfApproachDistance: CGFloat = 60
 
   private let panel = IslandPanel()
   private let shelf: ShelfStore

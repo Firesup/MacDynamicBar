@@ -1,10 +1,13 @@
 import SwiftUI
 
-/// The first hardware milestone has one control, and no artwork expansion or seeking.
+enum LockScreenPlaybackAction {
+  case previous, toggle, next
+}
+
 struct LockScreenPlayerView: View {
   @ObservedObject var player: MediaPlayer
   let useGlass: Bool
-  let togglePlayback: () -> Void
+  let perform: (LockScreenPlaybackAction) -> Void
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
   var body: some View {
@@ -38,12 +41,14 @@ struct LockScreenPlayerView: View {
           .accessibilityLabel("Playback progress")
           .accessibilityValue(player.duration > 0 ? "\(Int(progress * 100)) percent" : "Unavailable")
       }
-      Button(action: togglePlayback) {
-        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-          .font(.system(size: 23, weight: .semibold)).frame(width: 44, height: 44)
-          .contentShape(Rectangle())
-      }.buttonStyle(.plain).disabled(!player.canControlPlayback)
-        .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+      HStack(spacing: 16) {
+        playbackButton(.previous, symbol: "backward.fill", label: "Previous track", size: 18)
+        playbackButton(
+          .toggle, symbol: player.isPlaying ? "pause.fill" : "play.fill",
+          label: player.isPlaying ? "Pause" : "Play", size: 23)
+        playbackButton(.next, symbol: "forward.fill", label: "Next track", size: 18)
+      }
+      .disabled(!player.canControlPlayback)
     }.padding(16)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .foregroundStyle(.white)
@@ -63,5 +68,20 @@ struct LockScreenPlayerView: View {
       .clipShape(RoundedRectangle(cornerRadius: 24))
       .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.22), lineWidth: 0.7))
       .preferredColorScheme(.dark)
+  }
+
+  private func playbackButton(
+    _ action: LockScreenPlaybackAction, symbol: String, label: String, size: CGFloat
+  ) -> some View {
+    Button {
+      perform(action)
+    } label: {
+      Image(systemName: symbol)
+        .font(.system(size: size, weight: .semibold))
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(label)
   }
 }

@@ -30,7 +30,7 @@ struct MusicView: View {
         VStack(alignment: .leading, spacing: 3) {
           HStack(spacing: 6) {
             Text(player.title)
-              .font(.system(size: 14, weight: .semibold))
+              .font(.system(size: 14, weight: .semibold, design: .default))
               .foregroundStyle(.white).lineLimit(1)
             if settings.explicitTag, accessories.isExplicit == true {
               Text("E").font(.system(size: 9, weight: .bold))
@@ -43,7 +43,7 @@ struct MusicView: View {
           }
 
           artistAndSource
-            .font(.system(size: 12, weight: .semibold))
+            .font(.system(size: 12, weight: .regular, design: .default))
             .foregroundStyle(textContrast.secondary)
             .lineLimit(1)
 
@@ -198,7 +198,7 @@ private struct RemotePlaybackLabel: View {
   let color: Color
   var body: some View {
     if let name = audio.remotePlaybackName {
-      Text("Playing on " + name).font(.system(size: 10, weight: .semibold))
+      Text("Playing on " + name).font(.system(size: 10, weight: .regular))
         .foregroundStyle(color).lineLimit(1)
     }
   }
