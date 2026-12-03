@@ -246,9 +246,12 @@ func compactLockCardRendersAppearancesWithoutStartingAnotherMediaSession() async
   let player = MediaPlayer(appleMusic: music, spotify: spotify)
   player.start()
   defer { player.stop() }
+  let settings = MinnowSettings()
+  let audio = MusicAudioLevels()
   let view = HStack(spacing: 20) {
     ForEach(LockScreenCardAppearance.allCases, id: \.self) { appearance in
-      LockScreenPlayerView(player: player, appearance: appearance, perform: { _ in })
+      LockScreenPlayerView(
+        player: player, settings: settings, audio: audio, appearance: appearance, perform: { _ in })
         .frame(width: 380, height: 164)
     }
   }.padding(20).background(Color.gray)

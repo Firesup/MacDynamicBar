@@ -9,6 +9,8 @@ struct LockScreenPlayerView: View {
   private static let logger = Logger(subsystem: "com.minnow.MacDynamicBar", category: "LockScreen")
   private let cardShape = RoundedRectangle(cornerRadius: 26, style: .continuous)
   @ObservedObject var player: MediaPlayer
+  @ObservedObject var settings: MinnowSettings
+  let audio: MusicAudioLevels
   let appearance: LockScreenCardAppearance
   let perform: (LockScreenPlaybackAction) -> Void
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -40,6 +42,9 @@ struct LockScreenPlayerView: View {
           Text(player.track?.artist ?? "")
             .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
         }.frame(maxWidth: .infinity, alignment: .leading)
+        if settings.audioReactive {
+          PlaybackIndicator(isPlaying: player.isPlaying, audio: audio, style: .lockScreen)
+        }
       }
       TimelineView(.periodic(from: .now, by: 0.5)) { context in
         let progress = LockScreenGeometry.progress(
