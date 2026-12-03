@@ -6,6 +6,8 @@ import SwiftUI
 
 @MainActor
 final class IslandWindowController {
+  private static let shelfApproachDistance: CGFloat = 80
+
   private let panel = IslandPanel()
   private let shelf: ShelfStore
   private let today: TodayServices
@@ -27,6 +29,7 @@ final class IslandWindowController {
   private var subscriptions = Set<AnyCancellable>()
   private var localMonitor: Any?
   private var globalMonitor: Any?
+  private var shelfPointerTimer: Timer?
   private var isShown = false
   private var tuning: [Double] = []
 
@@ -129,6 +132,7 @@ final class IslandWindowController {
     } else {
       resize(presentation: state.presentation)
     }
+    updateShelfPointerTimer()
     updateActivityCapsule()
   }
 
@@ -177,6 +181,16 @@ final class IslandWindowController {
       host = IslandHostingView(rootView: root)
       hostingView = host
       host.regionChanged = { [weak self] in self?.updatePointer() }
+      host.acceptsShelfApproach = { [weak self] point in
+        self?.isShelfApproachActive(at: point) == true
+      }
+      host.updateFileDrag = { [weak self] point in self?.updateShelfDrag(at: point) ?? false }
+      host.exitFileDrag = { [weak self] in self?.cancelShelfDrag() }
+      host.dropFiles = { [weak self] urls in
+        guard let self else { return }
+        self.state.finishShelfDrop(accepted: true)
+        self.shelf.add(urls)
+      }
       panel.contentView = host
     }
     host.applyAppearance(
@@ -210,6 +224,7 @@ final class IslandWindowController {
       to: surfaceSize(layout: layout, presentation: state.presentation),
       expanded: state.isExpanded || popups.active != nil, animated: false)
     panel.orderFrontRegardless()
+    updateShelfPointerTimer()
     updateActivityCapsule()
     updatePointer()
   }
@@ -223,6 +238,7 @@ final class IslandWindowController {
   func hide() {
     capsule.hide()
     isShown = false
+    updateShelfPointerTimer()
     state.collapse()
     hostingView?.stopAnimating()
     panel.ignoresMouseEvents = true
@@ -291,13 +307,73 @@ final class IslandWindowController {
   }
 
   private func updatePointer() {
-    let inside =
-      isShown
-      && (hostingView?.containsScreenPoint(
-        NSEvent.mouseLocation) ?? false)
-    // Transparent canvas space must pass clicks to the application below.
-    panel.ignoresMouseEvents = !inside
+    let point = NSEvent.mouseLocation
+    let inside = isShown && hostingView?.containsScreenPoint(point) == true
+    updatePanelMouseEvents(at: point, inside: inside)
     if popups.active == nil { state.setHovered(inside) }
+  }
+
+  private var canReceiveShelfDrag: Bool {
+    isShown && settings.shelfEnabled && popups.active == nil
+  }
+
+  private func shelfApproachContains(_ point: NSPoint) -> Bool {
+    guard let layout else { return false }
+    let compact = layout.size(for: .compact)
+    return CGRect(
+      x: panel.frame.midX - compact.width / 2,
+      y: panel.frame.maxY - compact.height - Self.shelfApproachDistance,
+      width: compact.width, height: Self.shelfApproachDistance
+    ).contains(point)
+  }
+
+  private func updateShelfDrag(at point: NSPoint) -> Bool {
+    guard canReceiveShelfDrag,
+      shelfApproachContains(point) || hostingView?.containsScreenPoint(point) == true
+    else {
+      cancelShelfDrag()
+      return false
+    }
+    state.beginShelfDrop()
+    return true
+  }
+
+  private func cancelShelfDrag() {
+    if state.draggingShelf { state.finishShelfDrop(accepted: false) }
+  }
+
+  private func isShelfApproachActive(at point: NSPoint) -> Bool {
+    canReceiveShelfDrag
+      && (state.draggingShelf || NSEvent.pressedMouseButtons != 0)
+      && shelfApproachContains(point)
+  }
+
+  private func updatePanelMouseEvents(at point: NSPoint, inside: Bool) {
+    // Keep the invisible approach area click-through until a button is held.
+    let ignoresMouse = !inside && !isShelfApproachActive(at: point)
+    if panel.ignoresMouseEvents != ignoresMouse { panel.ignoresMouseEvents = ignoresMouse }
+  }
+
+  private func updateShelfPointerTimer() {
+    guard isShown, settings.shelfEnabled else {
+      shelfPointerTimer?.invalidate()
+      shelfPointerTimer = nil
+      cancelShelfDrag()
+      updatePointer()
+      return
+    }
+    guard shelfPointerTimer == nil else { return }
+    // Track the pointer during AppKit drag sessions without relying on mouse event delivery.
+    let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        let point = NSEvent.mouseLocation
+        self.updatePanelMouseEvents(
+          at: point, inside: self.hostingView?.containsScreenPoint(point) == true)
+      }
+    }
+    shelfPointerTimer = timer
+    RunLoop.main.add(timer, forMode: .common)
   }
 
   private func handleEvent(isClick: Bool, fromOtherApplication: Bool = false) {

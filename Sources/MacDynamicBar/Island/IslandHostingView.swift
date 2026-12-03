@@ -48,6 +48,10 @@ private struct SurfaceRenderKey: Equatable {
 final class IslandHostingView: NSView {
   let host: NSHostingView<IslandView>
   var regionChanged: (() -> Void)?
+  var acceptsShelfApproach: ((NSPoint) -> Bool)?
+  var updateFileDrag: ((NSPoint) -> Bool)?
+  var dropFiles: (([URL]) -> Void)?
+  var exitFileDrag: (() -> Void)?
 
   private var widthSpring = SurfaceSpring(value: 1, target: 1)
   private var heightSpring = SurfaceSpring(value: 1, target: 1)
@@ -88,6 +92,7 @@ final class IslandHostingView: NSView {
       backdrop = blur
     }
     super.init(frame: .zero)
+    registerForDraggedTypes([.fileURL])
     updateSurfaceAppearance()
     accessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil,
@@ -207,8 +212,46 @@ final class IslandHostingView: NSView {
     let inSurface = CGPoint(
       x: local.x - surfaceRect.minX,
       y: local.y - surfaceRect.minY)
-    guard surfacePath.contains(inSurface) else { return nil }
+    if !surfacePath.contains(inSurface) {
+      guard let window else { return nil }
+      let screenPoint = window.convertPoint(toScreen: convert(local, to: nil))
+      return acceptsShelfApproach?(screenPoint) == true ? self : nil
+    }
     return super.hitTest(point)
+  }
+
+  override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+    draggingUpdated(sender)
+  }
+
+  override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+    guard sender.draggingSourceOperationMask.contains(.copy), let window else {
+      exitFileDrag?()
+      return []
+    }
+    let point = window.convertPoint(toScreen: sender.draggingLocation)
+    return updateFileDrag?(point) == true ? .copy : []
+  }
+
+  override func draggingExited(_ sender: NSDraggingInfo?) {
+    exitFileDrag?()
+  }
+
+  override func draggingEnded(_ sender: NSDraggingInfo) {
+    exitFileDrag?()
+  }
+
+  override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    guard draggingUpdated(sender) == .copy, let dropFiles else { return false }
+    let urls = sender.draggingPasteboard.readObjects(
+      forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]
+    ) as? [URL] ?? []
+    guard !urls.isEmpty else {
+      exitFileDrag?()
+      return false
+    }
+    dropFiles(urls)
+    return true
   }
 
   private func tick() {

@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 // MARK: - Island Interface
 
@@ -17,7 +16,6 @@ struct IslandView: View {
 
   @ObservedObject var today: TodayServices
   @ObservedObject var shelf: ShelfStore
-  @State private var shelfDropTargeted = false
 
   let layout: IslandLayout
 
@@ -94,19 +92,6 @@ struct IslandView: View {
     }
     .environment(\.islandTextContrast, textContrast)
     .environment(\.colorScheme, .dark)
-    .onDrop(of: [UTType.fileURL.identifier], isTargeted: $shelfDropTargeted) { providers in
-      guard settings.shelfEnabled, popups.active == nil else { return false }
-      state.finishShelfDrop(accepted: true)
-      Task { await shelf.importFiles(providers) }
-      return true
-    }
-    .onChange(of: shelfDropTargeted) { _, targeted in
-      if targeted && settings.shelfEnabled && popups.active == nil {
-        state.beginShelfDrop()
-      } else {
-        state.finishShelfDrop(accepted: false)
-      }
-    }
     .onChange(of: state.isExpanded) { _, expanded in
       if expanded && settings.mediaEnabled { accessories.refresh() }
     }
