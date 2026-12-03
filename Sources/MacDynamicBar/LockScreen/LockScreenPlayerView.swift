@@ -10,8 +10,11 @@ struct LockScreenPlayerView: View {
   private let cardShape = RoundedRectangle(cornerRadius: 26, style: .continuous)
   @ObservedObject var player: MediaPlayer
   @ObservedObject var settings: MinnowSettings
+  @ObservedObject var outputs: AudioOutputs
+  let accessories: PlayerAccessories
   let audio: MusicAudioLevels
   let appearance: LockScreenCardAppearance
+  let canPerformAccessoryAction: () -> Bool
   let perform: (LockScreenPlaybackAction) -> Void
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -71,14 +74,30 @@ struct LockScreenPlayerView: View {
           .accessibilityLabel("Playback progress")
           .accessibilityValue(hasDuration ? "\(Int(progress * 100)) percent" : "Unavailable")
       }
-      HStack(spacing: 24) {
-        playbackButton(.previous, symbol: "backward.fill", label: "Previous track", size: 18)
-        playbackButton(
-          .toggle, symbol: player.isPlaying ? "pause.fill" : "play.fill",
-          label: player.isPlaying ? "Pause" : "Play", size: 23)
-        playbackButton(.next, symbol: "forward.fill", label: "Next track", size: 18)
+      HStack(spacing: 8) {
+        if settings.showLeftButton {
+          PlayerActionButton(
+            accessories: accessories, settings: settings, songColor: player.artworkAccent,
+            lockScreenAuthorization: canPerformAccessoryAction)
+        } else {
+          Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+        }
+        Spacer(minLength: 0)
+        HStack(spacing: 16) {
+          playbackButton(.previous, symbol: "backward.fill", label: "Previous track", size: 18)
+          playbackButton(
+            .toggle, symbol: player.isPlaying ? "pause.fill" : "play.fill",
+            label: player.isPlaying ? "Pause" : "Play", size: 23)
+          playbackButton(.next, symbol: "forward.fill", label: "Next track", size: 18)
+        }
+        .disabled(!player.canControlPlayback)
+        Spacer(minLength: 0)
+        AudioOutputIcon(device: outputs.current)
+          .frame(width: 44, height: 44)
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel("Sound output")
+          .accessibilityValue(outputs.current?.name ?? "No selected output")
       }
-      .disabled(!player.canControlPlayback)
     }.padding(16)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .foregroundStyle(.white)

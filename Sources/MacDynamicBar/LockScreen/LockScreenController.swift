@@ -207,8 +207,10 @@ struct LockSessionSnapshot {
       created.worksWhenModal = true
       created.animationBehavior = .none
       let hosting = LockCardHostingView(rootView: LockScreenPlayerView(
-        player: session.player, settings: settings, audio: session.audio,
+        player: session.player, settings: settings, outputs: session.outputs,
+        accessories: session.accessories, audio: session.audio,
         appearance: settings.lockScreenCardAppearance,
+        canPerformAccessoryAction: { [weak self] in self?.allowsPlaybackControls == true },
         perform: { [weak self] in self?.performPlaybackAction($0) })
         .frame(width: frame.width, height: frame.height))
       hosting.sizingOptions = []
@@ -289,9 +291,13 @@ struct LockSessionSnapshot {
     }
   }
 
+  private var allowsPlaybackControls: Bool {
+    hasPlacedPlayer && snapshot().permitsPlacement && session.player.canControlPlayback
+  }
+
   private func performPlaybackAction(_ action: LockScreenPlaybackAction) {
     guard pendingControl == nil else { return }
-    guard hasPlacedPlayer, snapshot().permitsPlacement, session.player.canControlPlayback,
+    guard allowsPlaybackControls,
       let source = session.player.captureTarget.source else {
       logger.info("button rejected: lock/placement/playback unavailable")
       return

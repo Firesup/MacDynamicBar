@@ -247,11 +247,15 @@ func compactLockCardRendersAppearancesWithoutStartingAnotherMediaSession() async
   player.start()
   defer { player.stop() }
   let settings = MinnowSettings()
+  let outputs = AudioOutputs()
   let audio = MusicAudioLevels()
+  let accessories = PlayerAccessories(player: player)
+  defer { accessories.stop() }
   let view = HStack(spacing: 20) {
     ForEach(LockScreenCardAppearance.allCases, id: \.self) { appearance in
       LockScreenPlayerView(
-        player: player, settings: settings, audio: audio, appearance: appearance, perform: { _ in })
+        player: player, settings: settings, outputs: outputs, accessories: accessories, audio: audio,
+        appearance: appearance, canPerformAccessoryAction: { false }, perform: { _ in })
         .frame(width: 380, height: 164)
     }
   }.padding(20).background(Color.gray)
