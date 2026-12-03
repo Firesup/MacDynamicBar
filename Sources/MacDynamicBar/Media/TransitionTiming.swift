@@ -22,6 +22,12 @@ struct TransitionTiming {
         elapsed)
     #endif
   }
+
+  static func event(_ description: String) {
+    #if DEBUG
+      os_signpost(.event, log: log, name: "Event", "%{public}@", description)
+    #endif
+  }
 }
 
 enum WaveformDefaults {

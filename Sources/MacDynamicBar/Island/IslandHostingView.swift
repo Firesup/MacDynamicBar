@@ -212,7 +212,13 @@ final class IslandHostingView: NSView {
     let inSurface = CGPoint(
       x: local.x - surfaceRect.minX,
       y: local.y - surfaceRect.minY)
-    if !surfacePath.contains(inSurface) {
+    let inside = surfacePath.contains(inSurface)
+    #if DEBUG
+      if NSApp.currentEvent?.type == .leftMouseDown {
+        TransitionTiming.event("notch hit test inside=\(inside)")
+      }
+    #endif
+    if !inside {
       guard let window else { return nil }
       let screenPoint = window.convertPoint(toScreen: convert(local, to: nil))
       return acceptsShelfApproach?(screenPoint) == true ? self : nil

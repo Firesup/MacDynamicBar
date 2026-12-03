@@ -62,6 +62,7 @@ protocol DesktopPlayback: AnyObject {
   func start()
   func stop()
   func refresh()
+  func refreshLockedMetadata(isCurrent: @escaping @MainActor () -> Bool) async
   func setSessionLocked(_ locked: Bool)
   func togglePlayback()
   func next()
@@ -72,6 +73,7 @@ protocol DesktopPlayback: AnyObject {
 
 extension DesktopPlayback {
   func setSessionLocked(_ locked: Bool) {}
+  func refreshLockedMetadata(isCurrent: @escaping @MainActor () -> Bool) async {}
 }
 
 extension AppleMusicPlayer: DesktopPlayback {}
@@ -121,6 +123,12 @@ final class MediaPlayer: ObservableObject {
   func refresh() {
     appleMusic.refresh()
     spotify.refresh()
+  }
+  func refreshLockedMetadata(isCurrent: @escaping @MainActor () -> Bool) async {
+    guard let source = selectedSource, let current else { return }
+    await current.refreshLockedMetadata { [weak self] in
+      self?.selectedSource == source && isCurrent()
+    }
   }
   func setSessionLocked(_ locked: Bool) {
     appleMusic.setSessionLocked(locked)

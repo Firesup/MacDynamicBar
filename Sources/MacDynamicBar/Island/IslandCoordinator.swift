@@ -141,13 +141,17 @@ final class IslandCoordinator {
   }
 
   func reconcileDisplays(reposition: Bool = false) {
+    reconcileDisplays(reposition: reposition, visibility: nil)
+  }
+
+  private func reconcileDisplays(reposition: Bool = false, visibility: FullscreenVisibility.Snapshot?) {
     let timing = TransitionTiming("island state reconciliation")
     defer { timing.end() }
     guard started || popups.active != nil || activities.primary != nil else {
       controllers.values.forEach { $0.hide() }
       return
     }
-    desktopVisibility = FullscreenVisibility.snapshot() ?? desktopVisibility
+    desktopVisibility = visibility ?? FullscreenVisibility.snapshot() ?? desktopVisibility
     updatePopupPolicy()
     let screens = chosenScreens()
     let ids = Set(screens.compactMap { MinnowDisplay.from($0)?.nativeID })
@@ -208,7 +212,7 @@ final class IslandCoordinator {
         // Space/app notifications can arrive before animation completes, and
         // Mission Control and same-app fullscreen changes may send neither.
         // Reconcile only on a visibility change, without refreshing services.
-        self.reconcileDisplays()
+        self.reconcileDisplays(visibility: next)
       }
     }
   }
@@ -288,14 +292,13 @@ final class IslandCoordinator {
 
   private func playbackChanged() {
     // Visibility rules apply equally to playing and paused tracks.
-    reconcileDisplays()
     if session.player.isPlaying {
       pauseTask?.cancel()
       hiddenAfterPause = false
-      reconcileDisplays()
     } else {
       schedulePauseActions()
     }
+    reconcileDisplays()
   }
 
   private func schedulePauseActions() {

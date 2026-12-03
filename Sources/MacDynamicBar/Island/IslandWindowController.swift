@@ -376,7 +376,18 @@ final class IslandWindowController {
     RunLoop.main.add(timer, forMode: .common)
   }
 
-  private func handleEvent(isClick: Bool, fromOtherApplication: Bool = false) {
+  private func handleEvent(
+    isClick: Bool, fromOtherApplication: Bool = false, clickTimestamp: TimeInterval? = nil
+  ) {
+    #if DEBUG
+      if isShown, let clickTimestamp, panel.frame.contains(NSEvent.mouseLocation) {
+        let elapsed = max(0, ProcessInfo.processInfo.systemUptime - clickTimestamp) * 1000
+        let route = fromOtherApplication ? "global" : "local"
+        let inside = hostingView?.containsScreenPoint(NSEvent.mouseLocation) == true
+        TransitionTiming.event(
+          "notch mouse down route=\(route) inside=\(inside) ignoresMouse=\(panel.ignoresMouseEvents) elapsedMs=\(elapsed)")
+      }
+    #endif
     if capsule.containsMouse { return }
     updatePointer()
     if popups.active != nil {
@@ -405,12 +416,17 @@ final class IslandWindowController {
     ]
     localMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
       let click = [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type)
-      MainActor.assumeIsolated { self?.handleEvent(isClick: click) }
+      MainActor.assumeIsolated {
+        self?.handleEvent(isClick: click, clickTimestamp: click ? event.timestamp : nil)
+      }
       return event
     }
     globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
       let click = [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type)
-      Task { @MainActor [weak self] in self?.handleEvent(isClick: click, fromOtherApplication: true)
+      let clickTimestamp = click ? event.timestamp : nil
+      Task { @MainActor [weak self] in
+        self?.handleEvent(
+          isClick: click, fromOtherApplication: true, clickTimestamp: clickTimestamp)
       }
     }
   }

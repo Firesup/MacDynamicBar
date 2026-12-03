@@ -49,11 +49,11 @@ final class SpotifyPlayer: ObservableObject, DesktopPlayback {
     isRunning = true
     let position = playbackPosition(at: .now)
     if let incoming = notice.track {
-      let sameTrack =
-        (incoming.id != nil && incoming.id == track?.id)
-        || (incoming.title == track?.title && incoming.artist == track?.artist
-          && incoming.album == track?.album)
+      let sameTrack = track?.matchesPlaybackNotice(incoming) == true
       if !sameTrack {
+        artworkGeneration += 1
+        artworkTask?.cancel()
+        artworkTask = nil
         artwork = nil
         duration = notice.duration ?? 0
       }
@@ -221,6 +221,38 @@ final class SpotifyPlayer: ObservableObject, DesktopPlayback {
       onChange?()
     }
   }
+
+  func refreshLockedMetadata(isCurrent: @escaping @MainActor () -> Bool) async {
+    guard sessionLocked, isCurrent() else { return }
+    let version = lifecycle
+    let noticeVersion = playbackNoticeVersion
+    let result = await PlaybackScriptWorker.shared.execute(Self.snapshotScript)
+    guard !Task.isCancelled, version == lifecycle, noticeVersion == playbackNoticeVersion,
+      isCurrent(), let metadata = LockedPlaybackMetadata(result, source: .spotify),
+      let id = metadata.track.id else { return }
+    let observedAt = Date.now
+    let sameTrack = track?.matchesPlaybackNotice(metadata.track) == true
+    let image: NSImage?
+    if sameTrack, let artwork {
+      image = artwork
+    } else {
+      image = await Self.readArtwork(from: metadata.artworkURL, timeout: 5)
+    }
+    guard !Task.isCancelled, version == lifecycle, noticeVersion == playbackNoticeVersion,
+      isCurrent() else { return }
+    duration = metadata.duration ?? (sameTrack ? duration : 0)
+    positionAtUpdate = metadata.position ?? (sameTrack ? playbackPosition(at: observedAt) : 0)
+    positionUpdatedAt = observedAt
+    artworkGeneration += 1
+    artworkTask?.cancel()
+    artworkTask = nil
+    artwork = image
+    artworkTrackID = id
+    track = metadata.track
+    isPlaying = metadata.playing
+    isRunning = true
+    onChange?()
+  }
   func next() { send("next track") }
   func previous() { send("previous track") }
 
@@ -270,25 +302,26 @@ final class SpotifyPlayer: ObservableObject, DesktopPlayback {
     artworkTask = nil
     artworkTrackID = trackID
     artwork = nil
-    guard let url = URL(string: urlString), url.scheme?.lowercased() == "https" else { return }
     artworkTask = Task { @MainActor [weak self] in
       defer {
         if let self, self.artworkGeneration == version { self.artworkTask = nil }
       }
-      do {
-        let (data, response) = try await URLSession.shared.data(from: url)
-        try Task.checkCancellation()
-        guard let self, self.artworkGeneration == version,
-          (response as? HTTPURLResponse)?.statusCode == 200,
-          response.mimeType?.hasPrefix("image/") == true,
-          data.count <= 10 * 1024 * 1024
-        else { return }
-        self.artwork = NSImage(data: data)
-        self.onChange?()
-      } catch {
-        // Missing artwork must not disable playback controls.
-      }
+      guard let image = await Self.readArtwork(from: urlString),
+        !Task.isCancelled, let self, self.artworkGeneration == version,
+        self.track?.id == trackID else { return }
+      self.artwork = image
+      self.onChange?()
     }
+  }
+
+  private static func readArtwork(from urlString: String?, timeout: TimeInterval = 60) async -> NSImage? {
+    guard let urlString, let url = URL(string: urlString), url.scheme?.lowercased() == "https",
+      let (data, response) = try? await URLSession.shared.data(
+        for: URLRequest(url: url, timeoutInterval: timeout)),
+      !Task.isCancelled, (response as? HTTPURLResponse)?.statusCode == 200,
+      response.mimeType?.hasPrefix("image/") == true, data.count <= 10 * 1024 * 1024
+    else { return nil }
+    return NSImage(data: data)
   }
 
   static let snapshotScript = """

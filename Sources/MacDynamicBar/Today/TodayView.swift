@@ -142,6 +142,7 @@ struct TodayPageSwitch: View {
         shelfEnabled: settings.shelfEnabled)
       == page
     return Button {
+      TransitionTiming.event("notch tab selected page=\(page.rawValue)")
       state.isOutputPickerOpen = false
       state.page = page
     } label: {

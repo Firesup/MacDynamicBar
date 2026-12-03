@@ -67,6 +67,7 @@ struct LockSessionSnapshot {
   private var subscriptions = Set<AnyCancellable>()
   private var watchdog: Task<Void, Never>?
   private var repair: Task<Void, Never>?
+  private var metadataRepair: Task<Void, Never>?
   private var pendingControl: Task<Void, Never>?
   private var wasPlaced = false
   private var metadataLocked = false
@@ -106,11 +107,14 @@ struct LockSessionSnapshot {
         self.hide(reason: "settings changed")
         self.refresh()
       }.store(in: &subscriptions)
-    session.player.$track.receive(on: RunLoop.main).sink { [weak self] _ in self?.refresh() }
-      .store(in: &subscriptions)
+    session.player.$track.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in
+      self?.refresh()
+      self?.recoverLockedMetadataIfNeeded()
+    }.store(in: &subscriptions)
     session.player.$captureTarget.receive(on: RunLoop.main).sink { [weak self] state in
       guard let self, state != self.lastState else { return }
       self.lastState = state
+      self.recoverLockedMetadataIfNeeded()
       if self.lifecycle.locked {
         self.logger.info("playback observation locked=\(self.snapshot().locked == true) source=\(state.source?.rawValue ?? "none", privacy: .public) playing=\(state.isPlaying)")
       }
@@ -147,6 +151,7 @@ struct LockSessionSnapshot {
     } else {
       refresh()
       scheduleRepair()
+      recoverLockedMetadataIfNeeded()
     }
   }
 
@@ -231,12 +236,14 @@ struct LockSessionSnapshot {
         panel.orderFrontRegardless()
         panel.displayIfNeeded()
       })
-      if !placed {
+      let newlyPlaced = !placed
+      if newlyPlaced {
         logger.info("panel ordered window=\(panel.windowNumber) space level and server ordering verified; private-space membership/visibility UNVERIFIED")
       }
       panel.ignoresMouseEvents = false
       placed = true
       lastPlacement = .now
+      if newlyPlaced { recoverLockedMetadataIfNeeded() }
     } catch {
       if let transient = error as? LockScreenPresentationError, transient.retryable,
         let deadline = placementDeadline, Date.now < deadline {
@@ -260,6 +267,24 @@ struct LockSessionSnapshot {
         guard let self, self.snapshot().permitsPlacement, self.lifecycle.canPresent else { return }
         self.logger.info("bounded lock/wake placement repair")
         self.refresh(repairPlacement: true)
+      }
+    }
+  }
+
+  private func recoverLockedMetadataIfNeeded(afterWake: Bool = false) {
+    guard hasPlacedPlayer,
+      afterWake || session.player.artwork == nil || session.player.duration <= 0
+    else { return }
+    metadataRepair?.cancel()
+    metadataRepair = Task { @MainActor [weak self] in
+      // Coalesce track/source notifications and overlapping screen/system wakes.
+      do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+      guard let self, self.hasPlacedPlayer, self.snapshot().permitsPlacement else { return }
+      let timing = TransitionTiming("locked playback metadata refresh")
+      defer { timing.end() }
+      await self.session.player.refreshLockedMetadata { [weak self] in
+        guard let self else { return false }
+        return self.hasPlacedPlayer && self.snapshot().permitsPlacement
       }
     }
   }
@@ -303,6 +328,8 @@ struct LockSessionSnapshot {
   }
 
   private func hide(reason: String) {
+    metadataRepair?.cancel()
+    metadataRepair = nil
     let hadPanel = panel != nil
     let window = panel?.windowNumber
     // Preserve the live WindowServer ID until concealment is acknowledged. AppKit
@@ -338,6 +365,7 @@ struct LockSessionSnapshot {
     logger.info("display/system wake locked=\(observed.locked == true) console=\(observed.onConsole == true)")
     refresh()
     scheduleRepair()
+    recoverLockedMetadataIfNeeded(afterWake: true)
   }
   func suspend() {
     lifecycle.sleep()

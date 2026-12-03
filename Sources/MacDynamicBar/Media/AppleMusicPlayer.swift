@@ -79,14 +79,19 @@ final class AppleMusicPlayer: ObservableObject {
     let version = lifecycle
     // Never display the previous song's cover for a new song.
     artwork = nil
+    let image = await readArtwork(for: trackID)
+    guard version == lifecycle, !sessionLocked else { return }
+    artwork = image
+  }
 
+  private func readArtwork(for trackID: String) async -> NSImage? {
     // Music persistent IDs are hexadecimal.
     // Validate before inserting the ID into AppleScript.
     guard
       !trackID.isEmpty,
       trackID.allSatisfy({ $0.isHexDigit })
     else {
-      return
+      return nil
     }
 
     let source = """
@@ -112,8 +117,8 @@ final class AppleMusicPlayer: ObservableObject {
       """
 
     let response = await PlaybackScriptWorker.shared.execute(source)
-    guard version == lifecycle, !sessionLocked, response.errorCode == nil else { return }
-    artwork = NSImage(data: response.value.data)
+    guard response.errorCode == nil else { return nil }
+    return NSImage(data: response.value.data)
   }
 
   var canControlPlayback: Bool {
@@ -137,10 +142,7 @@ final class AppleMusicPlayer: ObservableObject {
     isMusicRunning = true
     let position = playbackPosition(at: .now)
     if let incoming = notice.track {
-      let sameTrack =
-        (incoming.id != nil && incoming.id == track?.id)
-        || (incoming.title == track?.title && incoming.artist == track?.artist
-          && incoming.album == track?.album)
+      let sameTrack = track?.matchesPlaybackNotice(incoming) == true
       if !sameTrack {
         artwork = nil
         duration = notice.duration ?? 0
@@ -319,6 +321,35 @@ final class AppleMusicPlayer: ObservableObject {
     }
     positionAtUpdate = command.position
     positionUpdatedAt = .now
+    onChange?()
+  }
+
+  func refreshLockedMetadata(isCurrent: @escaping @MainActor () -> Bool) async {
+    guard sessionLocked, isCurrent() else { return }
+    let version = lifecycle
+    let noticeVersion = playbackNoticeVersion
+    let result = await PlaybackScriptWorker.shared.execute(Self.snapshotScript)
+    guard !Task.isCancelled, version == lifecycle, noticeVersion == playbackNoticeVersion,
+      isCurrent(), let metadata = LockedPlaybackMetadata(result, source: .appleMusic),
+      let id = metadata.track.id else { return }
+    let observedAt = Date.now
+    let sameTrack = track?.matchesPlaybackNotice(metadata.track) == true
+    let image: NSImage?
+    if sameTrack, let artwork {
+      image = artwork
+    } else {
+      image = await readArtwork(for: id)
+    }
+    guard !Task.isCancelled, version == lifecycle, noticeVersion == playbackNoticeVersion,
+      isCurrent() else { return }
+    duration = metadata.duration ?? (sameTrack ? duration : 0)
+    positionAtUpdate = metadata.position ?? (sameTrack ? playbackPosition(at: observedAt) : 0)
+    positionUpdatedAt = observedAt
+    artwork = image
+    artworkTrackID = id
+    track = metadata.track
+    isPlaying = metadata.playing
+    isMusicRunning = true
     onChange?()
   }
 
