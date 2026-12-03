@@ -22,6 +22,18 @@ enum SourcePreference: String, CaseIterable, Identifiable {
   }
 }
 
+enum LockScreenCardAppearance: String, CaseIterable {
+  case frosted, glass, clearGlass
+
+  var title: String {
+    switch self {
+    case .frosted: "Frosted"
+    case .glass: "Glass"
+    case .clearGlass: "Clear Glass"
+    }
+  }
+}
+
 @MainActor
 final class MinnowSettings: ObservableObject {
   static let shared = MinnowSettings()
@@ -87,7 +99,9 @@ final class MinnowSettings: ObservableObject {
 
   @Published var popupDuration: Double { didSet { save("minnowPopupDuration", popupDuration) } }
   @Published var showActivities: Bool { didSet { save("minnowShowActivities", showActivities) } }
-  @Published var lockScreenGlass: Bool { didSet { save("minnowLockScreenGlass", lockScreenGlass) } }
+  @Published var lockScreenCardAppearance: LockScreenCardAppearance {
+    didSet { save("minnowLockScreenCardAppearance", lockScreenCardAppearance.rawValue) }
+  }
   @Published var lockScreenPlayer: Bool {
     didSet { save("minnowLockScreenPlayer", lockScreenPlayer) }
   }
@@ -123,7 +137,11 @@ final class MinnowSettings: ObservableObject {
     popupDuration = number("minnowPopupDuration", 2, 1...10)
     showActivities = bool("minnowShowActivities", true)
     lockScreenPlayer = bool("minnowLockScreenPlayer", false)
-    lockScreenGlass = bool("minnowLockScreenGlass", false)
+    let legacyLockScreenGlass = defaults.object(forKey: "minnowLockScreenGlass") as? Bool
+    lockScreenCardAppearance =
+      LockScreenCardAppearance(rawValue: defaults.string(forKey: "minnowLockScreenCardAppearance") ?? "")
+      ?? legacyLockScreenGlass.map { $0 ? .glass : .frosted }
+      ?? .clearGlass
     onlineLyrics = bool("minnowOnlineLyrics", false)
     lockBattery = bool("lockBattery", true)
     lockWeather = bool("lockWeather", false)
@@ -217,7 +235,7 @@ final class MinnowSettings: ObservableObject {
     lockCalendar = false
     lockReminders = false
     lockScreenPlayer = false
-    lockScreenGlass = false
+    lockScreenCardAppearance = .clearGlass
     onlineLyrics = false
     popupDuration = 2
     showActivities = true

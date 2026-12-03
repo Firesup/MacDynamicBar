@@ -202,7 +202,7 @@ struct LockSessionSnapshot {
       created.worksWhenModal = true
       created.animationBehavior = .none
       let hosting = LockCardHostingView(rootView: LockScreenPlayerView(
-        player: session.player, useGlass: settings.lockScreenGlass,
+        player: session.player, appearance: settings.lockScreenCardAppearance,
         perform: { [weak self] in self?.performPlaybackAction($0) })
         .frame(width: frame.width, height: frame.height))
       hosting.sizingOptions = []

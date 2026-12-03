@@ -1,14 +1,26 @@
 import SwiftUI
+import os
 
 enum LockScreenPlaybackAction {
   case previous, toggle, next
 }
 
 struct LockScreenPlayerView: View {
+  private static let logger = Logger(subsystem: "com.minnow.MacDynamicBar", category: "LockScreen")
+  private let cardShape = RoundedRectangle(cornerRadius: 26, style: .continuous)
   @ObservedObject var player: MediaPlayer
-  let useGlass: Bool
+  let appearance: LockScreenCardAppearance
   let perform: (LockScreenPlaybackAction) -> Void
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+  private var backingOpacity: Double {
+    if reduceTransparency { return 1 }
+    switch appearance {
+    case .frosted: return 0.82
+    case .glass: return 0.40
+    case .clearGlass: return 0.16
+    }
+  }
 
   var body: some View {
     VStack(spacing: 8) {
@@ -20,7 +32,7 @@ struct LockScreenPlayerView: View {
             Image(systemName: "music.note").font(.system(size: 24, weight: .medium))
               .frame(maxWidth: .infinity, maxHeight: .infinity).background(.white.opacity(0.12))
           }
-        }.frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 11))
+        }.frame(width: 48, height: 48).clipShape(RoundedRectangle(cornerRadius: 10))
           .accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 4) {
           Text(player.track?.title ?? player.title)
@@ -32,16 +44,29 @@ struct LockScreenPlayerView: View {
       TimelineView(.periodic(from: .now, by: 0.5)) { context in
         let progress = LockScreenGeometry.progress(
           position: player.playbackPosition(at: context.date), duration: player.duration)
-        GeometryReader { geometry in
-          Capsule().fill(.white.opacity(0.2))
-            .overlay(alignment: .leading) {
-              Capsule().fill(.white.opacity(0.9)).frame(width: geometry.size.width * progress)
-            }
-        }.frame(height: 3).padding(.top, 3)
+        let duration = player.duration
+        let hasDuration = duration.isFinite && duration > 0
+        let elapsed = hasDuration ? progress * duration : 0
+        VStack(spacing: 4) {
+          GeometryReader { geometry in
+            Capsule().fill(.white.opacity(0.25))
+              .overlay(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.94)).frame(width: geometry.size.width * progress)
+              }
+          }.frame(height: 5)
+          HStack {
+            Text(hasDuration ? timeLabel(elapsed) : "–:––")
+            Spacer()
+            Text(hasDuration ? "−" + timeLabel(duration - elapsed) : "–:––")
+          }
+          .font(.system(size: 10, weight: .medium).monospacedDigit())
+          .foregroundStyle(.white.opacity(0.78))
+        }
+          .accessibilityElement(children: .ignore)
           .accessibilityLabel("Playback progress")
-          .accessibilityValue(player.duration > 0 ? "\(Int(progress * 100)) percent" : "Unavailable")
+          .accessibilityValue(hasDuration ? "\(Int(progress * 100)) percent" : "Unavailable")
       }
-      HStack(spacing: 16) {
+      HStack(spacing: 24) {
         playbackButton(.previous, symbol: "backward.fill", label: "Previous track", size: 18)
         playbackButton(
           .toggle, symbol: player.isPlaying ? "pause.fill" : "play.fill",
@@ -52,22 +77,59 @@ struct LockScreenPlayerView: View {
     }.padding(16)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .foregroundStyle(.white)
+      .shadow(color: .black.opacity(0.38), radius: 2, y: 1)
       .background {
-        // Always retain a readable backing even if WindowServer does not composite glass.
-        RoundedRectangle(cornerRadius: 24).fill(Color(white: 0.12).opacity(0.92))
-        if useGlass && !reduceTransparency {
-          if #available(macOS 26, *) {
-            Color.clear.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24))
-          } else {
-            RoundedRectangle(cornerRadius: 24).fill(.regularMaterial)
+        ZStack {
+          cardShape.fill(Color(white: 0.12).opacity(backingOpacity))
+          if !reduceTransparency {
+            // Bound the system material's contribution so opaque fallback materials
+            // cannot make the three styles look alike on the lock screen.
+            switch appearance {
+            case .frosted:
+              cardShape.fill(.regularMaterial).opacity(0.45)
+            case .glass:
+              if #available(macOS 26, *) {
+                Color.clear.glassEffect(.regular, in: cardShape).opacity(0.55)
+              } else {
+                cardShape.fill(.regularMaterial).opacity(0.55)
+              }
+            case .clearGlass:
+              if #available(macOS 26, *) {
+                Color.clear.glassEffect(.clear, in: cardShape).opacity(0.32)
+              } else {
+                cardShape.fill(.ultraThinMaterial).opacity(0.32)
+              }
+            }
+            // The sheen is painted into the card, even when backdrop sampling is unavailable.
+            cardShape.fill(
+              LinearGradient(
+                colors: [
+                  .white.opacity(appearance == .frosted ? 0.08 : 0.22),
+                  (player.artwork == nil ? Color.white : player.artworkAccent).opacity(0.07),
+                  .clear,
+                ],
+                startPoint: .topLeading, endPoint: .bottomTrailing))
           }
-        } else if !reduceTransparency {
-          RoundedRectangle(cornerRadius: 24).fill(.regularMaterial)
         }
       }
-      .clipShape(RoundedRectangle(cornerRadius: 24))
-      .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.22), lineWidth: 0.7))
+      .clipShape(cardShape)
+      .overlay {
+        cardShape.strokeBorder(
+          LinearGradient(
+            colors: [.white.opacity(reduceTransparency ? 0.22 : 0.56), .white.opacity(0.12)],
+            startPoint: .topLeading, endPoint: .bottomTrailing),
+          lineWidth: 1)
+        .allowsHitTesting(false)
+      }
       .preferredColorScheme(.dark)
+      .onChange(of: reduceTransparency, initial: true) { _, reduced in
+        let effective = reduced ? "solid" : appearance.rawValue
+        Self.logger.info("card appearance selected=\(appearance.rawValue, privacy: .public) effective=\(effective, privacy: .public) reduceTransparency=\(reduced) backingOpacity=\(backingOpacity)")
+      }
+  }
+
+  private func timeLabel(_ seconds: TimeInterval) -> String {
+    Duration.seconds(seconds.rounded(.down)).formatted(.time(pattern: .minuteSecond))
   }
 
   private func playbackButton(

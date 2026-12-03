@@ -238,7 +238,7 @@ import Testing
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MINNOW_RENDER_LOCK_CARD"] == "1")) @MainActor
-func compactLockCardRendersGlassAndFrostedWithoutStartingAnotherMediaSession() async throws {
+func compactLockCardRendersAppearancesWithoutStartingAnotherMediaSession() async throws {
   let music = LockPlaybackFixture()
   let spotify = LockPlaybackFixture()
   spotify.track = nil
@@ -247,13 +247,13 @@ func compactLockCardRendersGlassAndFrostedWithoutStartingAnotherMediaSession() a
   player.start()
   defer { player.stop() }
   let view = HStack(spacing: 20) {
-    ForEach([true, false], id: \.self) { glass in
-      LockScreenPlayerView(player: player, useGlass: glass, perform: { _ in })
+    ForEach(LockScreenCardAppearance.allCases, id: \.self) { appearance in
+      LockScreenPlayerView(player: player, appearance: appearance, perform: { _ in })
         .frame(width: 380, height: 164)
     }
   }.padding(20).background(Color.gray)
   let host = NSHostingView(rootView: view)
-  let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 820, height: 204),
+  let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1220, height: 204),
     styleMask: [.borderless], backing: .buffered, defer: false)
   window.isReleasedWhenClosed = false
   defer { window.close() }
