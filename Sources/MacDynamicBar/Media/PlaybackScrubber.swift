@@ -12,6 +12,11 @@ struct DesktopSeek {
   let position: TimeInterval
   let script: String
 
+  static func boundedPosition(_ position: TimeInterval, duration: TimeInterval) -> TimeInterval {
+    // Avoid accidentally advancing to the next song at the right edge.
+    min(max(0, position), max(0, duration - 0.05))
+  }
+
   static func make(
     source: MusicSource, trackID: String,
     position: TimeInterval, duration: TimeInterval
@@ -19,8 +24,7 @@ struct DesktopSeek {
     guard position.isFinite, duration.isFinite, duration > 0,
       !trackID.isEmpty, trackID.rangeOfCharacter(from: .controlCharacters) == nil
     else { return nil }
-    // Avoid accidentally advancing to the next song at the right edge.
-    let bounded = min(max(0, position), max(0, duration - 0.05))
+    let bounded = boundedPosition(position, duration: duration)
     let number = String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), bounded)
     let escapedID = trackID.replacingOccurrences(of: "\\", with: "\\\\")
       .replacingOccurrences(of: "\"", with: "\\\"")
@@ -42,7 +46,14 @@ struct DesktopSeek {
 
 @MainActor
 final class ScrubSession: ObservableObject {
+  struct PendingSeek {
+    let id = UUID()
+    let target: SeekTarget
+    let position: TimeInterval
+  }
+
   @Published var draft: Double?
+  @Published var pending: PendingSeek?
   var target: SeekTarget?
   @Published var editing = false
   var cancelled = false
@@ -63,7 +74,8 @@ struct PlaybackScrubber: View {
     ) { context in
       let maximum = player.duration.isFinite ? max(1, player.duration) : 1
       let live = min(maximum, max(0, player.playbackPosition(at: context.date)))
-      let displayed = session.draft ?? live
+      let pending = session.pending.flatMap { $0.target == player.seekTarget ? $0.position : nil }
+      let displayed = session.draft ?? pending ?? live
       HStack(spacing: 10) {
         Text(timeLabel(displayed)).frame(width: 34, alignment: .leading)
         GeometryReader { geometry in
@@ -106,10 +118,12 @@ struct PlaybackScrubber: View {
         .accessibilityValue("\(timeLabel(displayed)) of \(timeLabel(player.duration))")
         .accessibilityAdjustableAction { direction in
           guard let target = player.seekTarget else { return }
-          let delta: Double = direction == .increment ? 5 : -5
-          player.seek(
-            to: player.playbackPosition(at: .now) + delta,
-            expected: target)
+          let position = pending ?? player.playbackPosition(at: .now)
+          switch direction {
+          case .increment: submitSeek(to: position + 5, target: target)
+          case .decrement: submitSeek(to: position - 5, target: target)
+          @unknown default: break
+          }
         }
         Text("-" + timeLabel(max(0, player.duration - displayed)))
           .frame(width: 40, alignment: .trailing)
@@ -118,7 +132,8 @@ struct PlaybackScrubber: View {
       .monospacedDigit().foregroundStyle(textContrast.secondary).frame(height: 16)
       .shadow(color: .black.opacity(textContrast.shadowOpacity), radius: 1, y: 1)
     }
-    .onChange(of: player.seekTarget) { _, _ in
+    .onChange(of: player.seekTarget) { _, target in
+      if session.pending?.target != target { session.pending = nil }
       if session.editing {
         session.cancelled = true
         session.draft = nil
@@ -126,7 +141,10 @@ struct PlaybackScrubber: View {
       }
     }
     .onChange(of: isExpanded) { _, expanded in if !expanded { reset() } }
-    .onDisappear { reset() }
+    .onDisappear {
+      reset()
+      session.pending = nil
+    }
   }
 
   private func begin(at position: Double) {
@@ -146,7 +164,19 @@ struct PlaybackScrubber: View {
   private func finish() {
     defer { reset() }
     guard !session.cancelled, let target = session.target, let draft = session.draft else { return }
-    player.seek(to: draft, expected: target)
+    submitSeek(to: draft, target: target)
+  }
+
+  private func submitSeek(to position: TimeInterval, target: SeekTarget) {
+    guard player.seekTarget == target else { return }
+    let request = ScrubSession.PendingSeek(
+      target: target, position: DesktopSeek.boundedPosition(position, duration: player.duration))
+    session.pending = request
+    Task { @MainActor in
+      // A successful adapter updates the live position before returning.
+      await player.seek(to: request.position, expected: request.target)
+      if session.pending?.id == request.id { session.pending = nil }
+    }
   }
 
   private func reset() {

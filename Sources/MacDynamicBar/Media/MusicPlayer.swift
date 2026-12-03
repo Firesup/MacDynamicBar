@@ -67,7 +67,7 @@ protocol DesktopPlayback: AnyObject {
   func next()
   func previous()
   func playbackPosition(at date: Date) -> TimeInterval
-  func seek(to position: TimeInterval, expectedTrackID: String)
+  func seek(to position: TimeInterval, expectedTrackID: String) async
 }
 
 extension DesktopPlayback {
@@ -140,9 +140,9 @@ final class MediaPlayer: ObservableObject {
     return SeekTarget(source: source, trackID: id)
   }
 
-  func seek(to position: TimeInterval, expected target: SeekTarget) {
+  func seek(to position: TimeInterval, expected target: SeekTarget) async {
     guard seekTarget == target else { return }
-    current?.seek(to: position, expectedTrackID: target.trackID)
+    await current?.seek(to: position, expectedTrackID: target.trackID)
   }
 
   func setSourcePreference(_ preference: SourcePreference) {

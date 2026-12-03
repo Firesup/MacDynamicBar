@@ -234,7 +234,7 @@ import Testing
   func next() {}
   func previous() {}
   func playbackPosition(at date: Date) -> TimeInterval { 60 }
-  func seek(to position: TimeInterval, expectedTrackID: String) {}
+  func seek(to position: TimeInterval, expectedTrackID: String) async {}
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MINNOW_RENDER_LOCK_CARD"] == "1")) @MainActor

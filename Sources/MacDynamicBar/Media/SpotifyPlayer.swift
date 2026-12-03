@@ -182,29 +182,26 @@ final class SpotifyPlayer: ObservableObject, DesktopPlayback {
     return min(duration, max(0, positionAtUpdate + elapsed))
   }
 
-  func seek(to position: TimeInterval, expectedTrackID: String) {
-    guard canControlPlayback, track?.id == expectedTrackID,
+  func seek(to position: TimeInterval, expectedTrackID: String) async {
+    guard !sessionLocked, canControlPlayback, track?.id == expectedTrackID,
       let command = DesktopSeek.make(
         source: .spotify, trackID: expectedTrackID,
         position: position, duration: duration)
     else { return }
     let version = lifecycle
-    Task { @MainActor in
-      let result = await execute(command.script)
-      guard version == lifecycle, !sessionLocked, track?.id == expectedTrackID else { return }
-      guard let result else {
-        onChange?()
-        return
-      }
-      guard result.booleanValue else {
-        refresh()
-        return
-      }
-      positionAtUpdate = command.position
-      positionUpdatedAt = .now
+    let result = await execute(command.script)
+    guard version == lifecycle, !sessionLocked, track?.id == expectedTrackID else { return }
+    guard let result else {
       onChange?()
+      return
     }
-
+    guard result.booleanValue else {
+      refresh()
+      return
+    }
+    positionAtUpdate = command.position
+    positionUpdatedAt = .now
+    onChange?()
   }
 
   func togglePlayback() {
