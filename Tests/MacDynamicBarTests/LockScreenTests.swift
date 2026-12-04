@@ -61,7 +61,7 @@ import Testing
     #expect(screen.contains(frame))
     #expect(frame.minY >= screen.minY + screen.height * 0.20)
     #expect(frame.maxY <= screen.minY + screen.height * 0.74)
-    #expect(frame.width <= 380 && frame.height <= 164)
+    #expect(frame.width <= 380 && frame.height <= 148)
     #expect(frame.midX == screen.midX)
   }
   #expect(LockScreenGeometry.progress(position: 50, duration: 100) == 0.5)
@@ -256,7 +256,7 @@ func compactLockCardRendersAppearancesWithoutStartingAnotherMediaSession() async
       LockScreenPlayerView(
         player: player, settings: settings, outputs: outputs, accessories: accessories, audio: audio,
         appearance: appearance, canPerformAccessoryAction: { false }, perform: { _ in })
-        .frame(width: 380, height: 164)
+        .frame(width: 380, height: 148)
     }
   }.padding(20).background(Color.gray)
   let host = NSHostingView(rootView: view)

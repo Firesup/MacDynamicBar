@@ -43,9 +43,9 @@ struct LockScreenPlayerView: View {
         }
         VStack(alignment: .leading, spacing: 4) {
           Text(player.track?.title ?? player.title)
-            .font(.system(size: 15, weight: .semibold)).lineLimit(1)
+            .font(.system(size: 15, weight: .bold)).lineLimit(1)
           Text(player.track?.artist ?? "")
-            .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+            .font(.system(size: 12, weight: .bold)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
         }.frame(maxWidth: .infinity, alignment: .leading)
         if settings.audioReactive {
           PlaybackIndicator(isPlaying: player.isPlaying, audio: audio, style: .lockScreen)
@@ -69,7 +69,7 @@ struct LockScreenPlayerView: View {
             Spacer()
             Text(hasDuration ? "−" + timeLabel(duration - elapsed) : "–:––")
           }
-          .font(.system(size: 10, weight: .medium).monospacedDigit())
+          .font(.system(size: 10, weight: .bold).monospacedDigit())
           .foregroundStyle(.white.opacity(0.78))
         }
           .accessibilityElement(children: .ignore)
@@ -94,13 +94,16 @@ struct LockScreenPlayerView: View {
         }
         .disabled(!player.canControlPlayback)
         Spacer(minLength: 0)
-        AudioOutputIcon(device: outputs.current)
+        AudioOutputIcon(device: outputs.current, weight: .bold)
           .frame(width: 44, height: 44)
           .accessibilityElement(children: .ignore)
           .accessibilityLabel("Sound output")
           .accessibilityValue(outputs.current?.name ?? "No selected output")
       }
-    }.padding(16)
+    }
+      .padding(.horizontal, 16)
+      .padding(.top, 12)
+      .padding(.bottom, 4)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .foregroundStyle(.white)
       .shadow(color: .black.opacity(0.38), radius: 2, y: 1)
@@ -176,7 +179,8 @@ struct LockScreenPlayerView: View {
       perform(action)
     } label: {
       Image(systemName: symbol)
-        .font(.system(size: size, weight: .semibold))
+        .font(.system(size: size, weight: .bold))
+        .offset(y: -2)
         .frame(width: 44, height: 44)
         .contentShape(Rectangle())
     }

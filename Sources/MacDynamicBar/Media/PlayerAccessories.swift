@@ -294,7 +294,7 @@ struct PlayerActionButton: View {
       accessories.perform(action, allowsConnectionPrompt: !isOnLockScreen)
     } label: {
       Image(systemName: accessories.symbol(for: action))
-        .font(.system(size: 18, weight: .semibold))
+        .font(.system(size: 20, weight: isOnLockScreen ? .bold : .semibold))
         .foregroundStyle(
           accessories.active(action)
             ? (settings.heartSongColor && action == .like ? songColor : Color.pink) : Color.white

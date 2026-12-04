@@ -3,8 +3,15 @@ import SwiftUI
 
 @MainActor
 enum LockScreenArtwork {
-  static func pixelSide(_ image: NSImage?) -> Int {
-    image?.representations.map { min($0.pixelsWide, $0.pixelsHigh) }.max() ?? 0
+  static func bestBitmap(_ image: NSImage?) -> CGImage? {
+    guard let image else { return nil }
+    let largest = image.representations.compactMap { $0 as? NSBitmapImageRep }
+      .max { min($0.pixelsWide, $0.pixelsHigh) < min($1.pixelsWide, $1.pixelsHigh) }
+    return largest?.cgImage ?? image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+  }
+
+  static func pixelSide(_ image: CGImage?) -> Int {
+    image.map { min($0.width, $0.height) } ?? 0
   }
 
   static func catalogImage(
@@ -111,6 +118,7 @@ struct LockScreenArtworkScene: View {
   let backingScale: CGFloat
   let canInteract: () -> Bool
   let resize: (CGFloat) -> Void
+  let showBackdrop: (NSImage?) -> Void
   @State private var catalogCover: (lookup: Lookup, image: NSImage)?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -125,18 +133,22 @@ struct LockScreenArtworkScene: View {
 
   var body: some View {
     let currentLookup = lookup
-    let originalPixels = LockScreenArtwork.pixelSide(player.artwork)
+    let original = LockScreenArtwork.bestBitmap(player.artwork)
+    let originalPixels = LockScreenArtwork.pixelSide(original)
     let upgrade = catalogCover.flatMap { $0.lookup == currentLookup ? $0.image : nil }
-    let upgradePixels = LockScreenArtwork.pixelSide(upgrade)
-    let cover = upgradePixels > originalPixels ? upgrade : player.artwork
+    let upgradedBitmap = LockScreenArtwork.bestBitmap(upgrade)
+    let upgradePixels = LockScreenArtwork.pixelSide(upgradedBitmap)
+    let useUpgrade = upgradePixels > originalPixels
+    let cover = useUpgrade ? upgradedBitmap : original
     let visiblePixels = max(originalPixels, upgradePixels)
     let requestedSide = min(maximumCoverSide, CGFloat(visiblePixels) / backingScale).rounded(.down)
     let side = presentation.isExpanded && requestedSide >= 80 ? requestedSide : 0
+    let backdrop = side > 0 && !reduceTransparency ? (useUpgrade ? upgrade : player.artwork) : nil
 
     VStack(spacing: LockScreenGeometry.artworkSpacing) {
       if side > 0, let cover {
         Button { toggle() } label: {
-          Image(nsImage: cover).resizable().interpolation(.high).scaledToFit()
+          Image(decorative: cover, scale: backingScale).resizable().interpolation(.high).scaledToFit()
             .frame(width: side, height: side)
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .shadow(color: .black.opacity(0.42), radius: 14, y: 6)
@@ -150,25 +162,11 @@ struct LockScreenArtworkScene: View {
         .frame(width: compactSize.width, height: compactSize.height)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-    .background {
-      if side > 0 && !reduceTransparency, let cover {
-        let tint = cover === player.artwork ? player.artworkAccent : ArtworkPalette.color(from: cover)
-        RadialGradient(
-          colors: [tint.opacity(0.49), tint.opacity(0.20), .clear],
-          center: .center, startRadius: 20, endRadius: max(180, side * 1.15))
-          .mask {
-            LinearGradient(
-              stops: [.init(color: .clear, location: 0), .init(color: .white, location: 0.2),
-                .init(color: .white, location: 0.76), .init(color: .clear, location: 1)],
-              startPoint: .top, endPoint: .bottom)
-          }
-          .allowsHitTesting(false)
-          .accessibilityHidden(true)
-          .transition(.opacity)
-      }
-    }
     .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeInOut(duration: 0.25), value: side)
     .onChange(of: side, initial: true) { _, size in resize(size) }
+    .onChange(of: backdrop.map(ObjectIdentifier.init), initial: true) { _, _ in
+      showBackdrop(backdrop)
+    }
     .task(id: currentLookup.flatMap { originalPixels < $0.pixels ? $0 : nil }) {
       guard let currentLookup, canInteract(), originalPixels < currentLookup.pixels,
         catalogCover?.lookup != currentLookup else { return }

@@ -8,6 +8,7 @@ import os
 @MainActor
 protocol LockScreenPresenting: AnyObject {
   func place(window: Int, orderWindow: () -> Void) throws
+  func conceal(window: Int) throws
   func hide(window: Int?) throws
 }
 
@@ -164,6 +165,11 @@ final class SkyLightLockScreenPresenter: LockScreenPresenting {
     } else if let concealResult {
       try check(concealResult, "conceal window")
     }
+  }
+
+  func conceal(window: Int) throws {
+    guard connection != 0, let id = UInt32(exactly: window), id != 0 else { return }
+    try check(functions.conceal(connection, id), "conceal backdrop window")
   }
 
   private func check(_ result: Int32, _ operation: String) throws {
