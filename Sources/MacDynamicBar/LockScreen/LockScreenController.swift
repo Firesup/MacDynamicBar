@@ -6,11 +6,11 @@ import os
 struct LockScreenGeometry {
   static let artworkSpacing: CGFloat = 14
 
-  /// Reserve the bottom 24% for authentication and the top 26% for macOS's clock.
+  /// Minnow's layout reserves the bottom 20% and top 26% for native lock-screen UI.
   static func playerFrame(screen: CGRect) -> CGRect {
     let width = max(0, min(380, screen.width - 40))
     let height = max(0, min(164, screen.height * 0.5))
-    return CGRect(x: screen.midX - width / 2, y: screen.minY + screen.height * 0.24 + 4,
+    return CGRect(x: screen.midX - width / 2, y: screen.minY + screen.height * 0.20 + 4,
                   width: width, height: height)
   }
   static func artworkSideLimit(screen: CGRect) -> CGFloat {

@@ -59,7 +59,7 @@ import Testing
   ] {
     let frame = LockScreenGeometry.playerFrame(screen: screen)
     #expect(screen.contains(frame))
-    #expect(frame.minY >= screen.minY + screen.height * 0.24)
+    #expect(frame.minY >= screen.minY + screen.height * 0.20)
     #expect(frame.maxY <= screen.minY + screen.height * 0.74)
     #expect(frame.width <= 380 && frame.height <= 164)
     #expect(frame.midX == screen.midX)
