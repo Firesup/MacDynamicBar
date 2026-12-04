@@ -373,6 +373,26 @@ final class SpotifyAccount: ObservableObject {
       items: [URLQueryItem(name: "state", value: enabled ? "track" : "off")])
   }
 
+  func catalogArtwork(for trackURI: String) async throws -> URL? {
+    guard isConnected, PlayerAccessories.validSpotifyURI(trackURI) else { return nil }
+    struct Track: Decodable {
+      struct Album: Decodable {
+        struct Image: Decodable {
+          let url: URL
+          let width: Int?
+          let height: Int?
+          var shortSide: Int { min(width ?? 0, height ?? 0) }
+        }
+        let images: [Image]
+      }
+      let album: Album
+    }
+    let id = trackURI.dropFirst("spotify:track:".count)
+    let data = try await request(path: "tracks/\(id)", method: "GET")
+    return try JSONDecoder().decode(Track.self, from: data).album.images
+      .max { $0.shortSide < $1.shortSide }?.url
+  }
+
   private func request(path: String, method: String, items: [URLQueryItem] = []) async throws
     -> Data
   {

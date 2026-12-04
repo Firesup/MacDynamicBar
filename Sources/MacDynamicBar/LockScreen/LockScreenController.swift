@@ -4,12 +4,28 @@ import SwiftUI
 import os
 
 struct LockScreenGeometry {
+  static let artworkSpacing: CGFloat = 14
+
   /// Reserve the bottom 24% for authentication and the top 26% for macOS's clock.
   static func playerFrame(screen: CGRect) -> CGRect {
     let width = max(0, min(380, screen.width - 40))
     let height = max(0, min(164, screen.height * 0.5))
     return CGRect(x: screen.midX - width / 2, y: screen.minY + screen.height * 0.24 + 16,
                   width: width, height: height)
+  }
+  static func artworkSideLimit(screen: CGRect) -> CGFloat {
+    let compact = playerFrame(screen: screen)
+    let available = screen.minY + screen.height * 0.74 - compact.maxY - artworkSpacing
+    return max(0, min(400, available, screen.width - 40))
+  }
+
+  static func artworkFrame(screen: CGRect, side: CGFloat) -> CGRect {
+    let compact = playerFrame(screen: screen)
+    guard side > 0 else { return compact }
+    let width = min(screen.width - 40, max(compact.width, side + 280))
+    return CGRect(
+      x: screen.midX - width / 2, y: compact.minY,
+      width: width, height: compact.height + artworkSpacing + side)
   }
   static func accepts(_ point: CGPoint, size: CGSize) -> Bool {
     CGRect(origin: .zero, size: size).contains(point)
@@ -26,9 +42,13 @@ final class LockMediaPanel: NSPanel {
 }
 
 final class LockCardHostingView<Content: View>: NSHostingView<Content> {
+  var acceptsPoint: ((CGPoint) -> Bool)?
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   override func hitTest(_ point: NSPoint) -> NSView? {
-    guard bounds.contains(point) else { return nil }
+    let local = convert(point, from: superview)
+    guard bounds.contains(local) else { return nil }
+    let fromBottom = CGPoint(x: local.x, y: isFlipped ? bounds.maxY - local.y : local.y)
+    if acceptsPoint?(fromBottom) == false { return nil }
     return super.hitTest(point)
   }
 }
@@ -56,6 +76,7 @@ struct LockSessionSnapshot {
   private let logger = Logger(subsystem: "com.minnow.MacDynamicBar", category: "LockScreen")
   private let session: IslandMediaSession
   private let settings: MinnowSettings
+  private let artworkPresentation = LockScreenArtworkPresentation()
   private let snapshot: () -> LockSessionSnapshot
   private let makePresenter: () throws -> any LockScreenPresenting
   private var presenter: (any LockScreenPresenting)?
@@ -159,6 +180,7 @@ struct LockSessionSnapshot {
     let unlocked = metadataLocked && !lifecycle.locked
     metadataLocked = lifecycle.locked
     session.player.setSessionLocked(lifecycle.locked)
+    if !lifecycle.locked { artworkPresentation.isExpanded = false }
     if unlocked { session.player.refresh() }
   }
 
@@ -167,6 +189,7 @@ struct LockSessionSnapshot {
     lifecycle.reconcile(observedLock: observed.locked, onConsole: observed.onConsole)
     updateMetadataLock()
     guard settings.lockScreenPlayer else {
+      artworkPresentation.isExpanded = false
       hide(reason: "opt-in disabled")
       failure = nil
       publish()
@@ -206,13 +229,22 @@ struct LockSessionSnapshot {
       created.hidesOnDeactivate = false
       created.worksWhenModal = true
       created.animationBehavior = .none
-      let hosting = LockCardHostingView(rootView: LockScreenPlayerView(
+      let card = LockScreenPlayerView(
         player: session.player, settings: settings, outputs: session.outputs,
         accessories: session.accessories, audio: session.audio,
         appearance: settings.lockScreenCardAppearance,
         canPerformAccessoryAction: { [weak self] in self?.allowsPlaybackControls == true },
         perform: { [weak self] in self?.performPlaybackAction($0) })
-        .frame(width: frame.width, height: frame.height))
+      let screenFrame = screen.frame
+      let hosting = LockCardHostingView(rootView: LockScreenArtworkScene(
+        player: session.player, presentation: artworkPresentation, card: card,
+        compactSize: frame.size, maximumCoverSide: LockScreenGeometry.artworkSideLimit(screen: screenFrame),
+        backingScale: screen.backingScaleFactor,
+        canInteract: { [weak self] in self?.allowsArtworkInteraction == true },
+        resize: { [weak self, weak created] side in
+          guard let self, let created else { return }
+          self.resizeArtworkPanel(created, screen: screenFrame, side: side)
+        }))
       hosting.sizingOptions = []
       hosting.frame = CGRect(origin: .zero, size: frame.size)
       hosting.autoresizingMask = [.width, .height]
@@ -289,6 +321,26 @@ struct LockSessionSnapshot {
         return self.hasPlacedPlayer && self.snapshot().permitsPlacement
       }
     }
+  }
+
+  private var allowsArtworkInteraction: Bool {
+    panel != nil && failure == nil && settings.lockScreenPlayer
+      && lifecycle.canPresent && snapshot().permitsPlacement
+  }
+
+  private func resizeArtworkPanel(_ panel: LockMediaPanel, screen: CGRect, side: CGFloat) {
+    guard panel === self.panel, allowsArtworkInteraction else { return }
+    let compact = LockScreenGeometry.playerFrame(screen: screen)
+    let expanded = LockScreenGeometry.artworkFrame(screen: screen, side: side)
+    if let hosting = panel.contentView as? LockCardHostingView<LockScreenArtworkScene> {
+      let card = CGRect(x: (expanded.width - compact.width) / 2, y: 0,
+                        width: compact.width, height: compact.height)
+      let cover = CGRect(x: (expanded.width - side) / 2,
+                         y: compact.height + LockScreenGeometry.artworkSpacing,
+                         width: side, height: side)
+      hosting.acceptsPoint = { card.contains($0) || cover.contains($0) }
+    }
+    if panel.frame != expanded { panel.setFrame(expanded, display: true) }
   }
 
   private var allowsPlaybackControls: Bool {
@@ -382,6 +434,7 @@ struct LockSessionSnapshot {
   }
   func sessionActivityChanged(_ active: Bool) {
     logger.info("workspace session active=\(active)")
+    artworkPresentation.isExpanded = false
     repair?.cancel()
     hide(reason: "session activity changed")
     if active {

@@ -1,0 +1,196 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+enum LockScreenArtwork {
+  static func pixelSide(_ image: NSImage?) -> Int {
+    image?.representations.map { min($0.pixelsWide, $0.pixelsHigh) }.max() ?? 0
+  }
+
+  static func catalogImage(
+    source: MusicSource, track: MusicTrack, pixels: Int, spotify: SpotifyAccount
+  ) async -> NSImage? {
+    let url: URL?
+    switch source {
+    case .spotify:
+      guard let id = track.id else { return nil }
+      url = try? await spotify.catalogArtwork(for: id)
+    case .appleMusic:
+      url = await appleMusicArtwork(for: track, pixels: pixels)
+    }
+    guard !Task.isCancelled, let url, url.scheme == "https",
+      let (data, response) = try? await URLSession.shared.data(
+        for: URLRequest(url: url, timeoutInterval: 5)),
+      (response as? HTTPURLResponse)?.statusCode == 200,
+      response.mimeType?.hasPrefix("image/") == true, data.count <= 10 * 1024 * 1024
+    else { return nil }
+    return NSImage(data: data)
+  }
+
+  private static func appleMusicArtwork(for track: MusicTrack, pixels: Int) async -> URL? {
+    guard let token = ProcessInfo.processInfo.environment["MINNOW_APPLE_MUSIC_DEVELOPER_TOKEN"],
+      !token.isEmpty, !track.album.isEmpty, !track.artist.isEmpty else { return nil }
+    let storefront = Locale.current.region?.identifier.lowercased() ?? "us"
+    var components = URLComponents()
+    components.scheme = "https"
+    components.host = "api.music.apple.com"
+    components.path = "/v1/catalog/\(storefront)/search"
+    components.queryItems = [
+      URLQueryItem(name: "term", value: "\(track.title) \(track.artist) \(track.album)"),
+      URLQueryItem(name: "types", value: "songs"),
+      URLQueryItem(name: "limit", value: "15"),
+    ]
+    guard let url = components.url else { return nil }
+    var request = URLRequest(url: url, timeoutInterval: 5)
+    request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    guard let (data, response) = try? await URLSession.shared.data(for: request),
+      (response as? HTTPURLResponse)?.statusCode == 200,
+      let result = try? JSONDecoder().decode(AppleSearch.self, from: data)
+    else { return nil }
+    let matches = result.results.songs?.data.map(\.attributes).filter {
+      sameName($0.name, track.title) && sameName($0.artistName, track.artist)
+        && sameName($0.albumName, track.album)
+    } ?? []
+    // Multiple matching recordings can still be different editions.
+    let artwork = Set(matches.compactMap(\.artwork))
+    guard artwork.count == 1, let cover = artwork.first,
+      matches.allSatisfy({ $0.artwork != nil }) else { return nil }
+    let size = min(pixels, cover.width, cover.height)
+    guard size > 0 else { return nil }
+    return URL(string: cover.url
+      .replacingOccurrences(of: "{w}", with: String(size))
+      .replacingOccurrences(of: "{h}", with: String(size)))
+  }
+
+  private static func sameName(_ lhs: String, _ rhs: String) -> Bool {
+    lhs.compare(rhs, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+  }
+
+  private struct AppleSearch: Decodable {
+    struct Results: Decodable {
+      struct Songs: Decodable {
+        struct Song: Decodable {
+          struct Attributes: Decodable {
+            struct Artwork: Decodable, Hashable {
+              let url: String
+              let width: Int
+              let height: Int
+            }
+            let name: String
+            let artistName: String
+            let albumName: String
+            let artwork: Artwork?
+          }
+          let attributes: Attributes
+        }
+        let data: [Song]
+      }
+      let songs: Songs?
+    }
+    let results: Results
+  }
+}
+
+@MainActor
+final class LockScreenArtworkPresentation: ObservableObject {
+  @Published var isExpanded = false
+}
+
+struct LockScreenArtworkScene: View {
+  private struct Lookup: Equatable {
+    let source: MusicSource
+    let track: MusicTrack
+    let pixels: Int
+  }
+
+  @ObservedObject var player: MediaPlayer
+  @ObservedObject var presentation: LockScreenArtworkPresentation
+  let card: LockScreenPlayerView
+  let compactSize: CGSize
+  let maximumCoverSide: CGFloat
+  let backingScale: CGFloat
+  let canInteract: () -> Bool
+  let resize: (CGFloat) -> Void
+  @State private var catalogCover: (lookup: Lookup, image: NSImage)?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+  private var lookup: Lookup? {
+    guard presentation.isExpanded, maximumCoverSide >= 80,
+      let source = player.captureTarget.source, let track = player.track,
+      source == .appleMusic || track.id != nil else { return nil }
+    return Lookup(
+      source: source, track: track, pixels: Int((maximumCoverSide * backingScale).rounded(.up)))
+  }
+
+  var body: some View {
+    let currentLookup = lookup
+    let originalPixels = LockScreenArtwork.pixelSide(player.artwork)
+    let upgrade = catalogCover.flatMap { $0.lookup == currentLookup ? $0.image : nil }
+    let upgradePixels = LockScreenArtwork.pixelSide(upgrade)
+    let cover = upgradePixels > originalPixels ? upgrade : player.artwork
+    let visiblePixels = max(originalPixels, upgradePixels)
+    let requestedSide = min(maximumCoverSide, CGFloat(visiblePixels) / backingScale).rounded(.down)
+    let side = presentation.isExpanded && requestedSide >= 80 ? requestedSide : 0
+
+    VStack(spacing: LockScreenGeometry.artworkSpacing) {
+      if side > 0, let cover {
+        Button { toggle() } label: {
+          Image(nsImage: cover).resizable().interpolation(.high).scaledToFit()
+            .frame(width: side, height: side)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .shadow(color: .black.opacity(0.42), radius: 14, y: 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Collapse album artwork")
+        .transition(reduceMotion ? .opacity : .scale(scale: 0.94, anchor: .bottom).combined(with: .opacity))
+      }
+      playerCard(showThumbnail: side == 0)
+        .frame(width: compactSize.width, height: compactSize.height)
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+    .background {
+      if side > 0 && !reduceTransparency, let cover {
+        let tint = cover === player.artwork ? player.artworkAccent : ArtworkPalette.color(from: cover)
+        RadialGradient(
+          colors: [tint.opacity(0.49), tint.opacity(0.20), .clear],
+          center: .center, startRadius: 20, endRadius: max(180, side * 1.15))
+          .mask {
+            LinearGradient(
+              stops: [.init(color: .clear, location: 0), .init(color: .white, location: 0.2),
+                .init(color: .white, location: 0.76), .init(color: .clear, location: 1)],
+              startPoint: .top, endPoint: .bottom)
+          }
+          .allowsHitTesting(false)
+          .accessibilityHidden(true)
+          .transition(.opacity)
+      }
+    }
+    .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeInOut(duration: 0.25), value: side)
+    .onChange(of: side, initial: true) { _, size in resize(size) }
+    .task(id: currentLookup.flatMap { originalPixels < $0.pixels ? $0 : nil }) {
+      guard let currentLookup, canInteract(), originalPixels < currentLookup.pixels,
+        catalogCover?.lookup != currentLookup else { return }
+      let image = await LockScreenArtwork.catalogImage(
+        source: currentLookup.source, track: currentLookup.track, pixels: currentLookup.pixels,
+        spotify: card.accessories.account)
+      guard !Task.isCancelled, canInteract(), lookup == currentLookup, let image else { return }
+      catalogCover = (currentLookup, image)
+    }
+  }
+
+  private func playerCard(showThumbnail: Bool) -> LockScreenPlayerView {
+    var content = card
+    content.showsArtworkThumbnail = showThumbnail
+    if maximumCoverSide >= 80, player.track != nil {
+      content.onExpandArtwork = { toggle() }
+    }
+    return content
+  }
+
+  private func toggle() {
+    guard canInteract() else { return }
+    presentation.isExpanded.toggle()
+  }
+}

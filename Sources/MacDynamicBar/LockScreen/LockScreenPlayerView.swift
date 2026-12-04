@@ -16,6 +16,8 @@ struct LockScreenPlayerView: View {
   let appearance: LockScreenCardAppearance
   let canPerformAccessoryAction: () -> Bool
   let perform: (LockScreenPlaybackAction) -> Void
+  var showsArtworkThumbnail = true
+  var onExpandArtwork: (() -> Void)? = nil
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
   private var backingOpacity: Double {
@@ -30,15 +32,15 @@ struct LockScreenPlayerView: View {
   var body: some View {
     VStack(spacing: 8) {
       HStack(spacing: 13) {
-        Group {
-          if let artwork = player.artwork {
-            Image(nsImage: artwork).resizable().scaledToFill()
+        if showsArtworkThumbnail {
+          if let onExpandArtwork {
+            Button(action: onExpandArtwork) { artworkThumbnail.contentShape(Rectangle()) }
+              .buttonStyle(.plain)
+              .accessibilityLabel("Expand album artwork")
           } else {
-            Image(systemName: "music.note").font(.system(size: 24, weight: .medium))
-              .frame(maxWidth: .infinity, maxHeight: .infinity).background(.white.opacity(0.12))
+            artworkThumbnail.accessibilityHidden(true)
           }
-        }.frame(width: 48, height: 48).clipShape(RoundedRectangle(cornerRadius: 10))
-          .accessibilityHidden(true)
+        }
         VStack(alignment: .leading, spacing: 4) {
           Text(player.track?.title ?? player.title)
             .font(.system(size: 15, weight: .semibold)).lineLimit(1)
@@ -150,6 +152,17 @@ struct LockScreenPlayerView: View {
         let effective = reduced ? "solid" : appearance.rawValue
         Self.logger.info("card appearance selected=\(appearance.rawValue, privacy: .public) effective=\(effective, privacy: .public) reduceTransparency=\(reduced) backingOpacity=\(backingOpacity)")
       }
+  }
+
+  private var artworkThumbnail: some View {
+    Group {
+      if let artwork = player.artwork {
+        Image(nsImage: artwork).resizable().scaledToFill()
+      } else {
+        Image(systemName: "music.note").font(.system(size: 24, weight: .medium))
+          .frame(maxWidth: .infinity, maxHeight: .infinity).background(.white.opacity(0.12))
+      }
+    }.frame(width: 48, height: 48).clipShape(RoundedRectangle(cornerRadius: 10))
   }
 
   private func timeLabel(_ seconds: TimeInterval) -> String {
