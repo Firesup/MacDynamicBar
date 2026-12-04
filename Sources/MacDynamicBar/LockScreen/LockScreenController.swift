@@ -10,7 +10,7 @@ struct LockScreenGeometry {
   static func playerFrame(screen: CGRect) -> CGRect {
     let width = max(0, min(380, screen.width - 40))
     let height = max(0, min(164, screen.height * 0.5))
-    return CGRect(x: screen.midX - width / 2, y: screen.minY + screen.height * 0.24 + 16,
+    return CGRect(x: screen.midX - width / 2, y: screen.minY + screen.height * 0.24 + 4,
                   width: width, height: height)
   }
   static func artworkSideLimit(screen: CGRect) -> CGFloat {
