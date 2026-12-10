@@ -129,15 +129,19 @@ struct LockScreenPlayerView: View {
                 cardShape.fill(.ultraThinMaterial).opacity(0.32)
               }
             }
-            // The sheen is painted into the card, even when backdrop sampling is unavailable.
-            cardShape.fill(
-              LinearGradient(
-                colors: [
-                  .white.opacity(appearance == .frosted ? 0.08 : 0.22),
-                  (player.artwork == nil ? Color.white : player.artworkAccent).opacity(0.07),
-                  .clear,
-                ],
-                startPoint: .topLeading, endPoint: .bottomTrailing))
+            if appearance == .clearGlass {
+              LockScreenGlassRipples()
+            } else {
+              // The sheen is painted into the card, even when backdrop sampling is unavailable.
+              cardShape.fill(
+                LinearGradient(
+                  colors: [
+                    .white.opacity(appearance == .frosted ? 0.08 : 0.22),
+                    (player.artwork == nil ? Color.white : player.artworkAccent).opacity(0.07),
+                    .clear,
+                  ],
+                  startPoint: .topLeading, endPoint: .bottomTrailing))
+            }
           }
         }
       }
@@ -186,5 +190,34 @@ struct LockScreenPlayerView: View {
     }
     .buttonStyle(.plain)
     .accessibilityLabel(label)
+  }
+}
+
+
+/// Static surface highlights stay behind the sharp player content.
+private struct LockScreenGlassRipples: View {
+  var body: some View {
+    Canvas { context, size in
+      for index in 0..<9 {
+        let distance = CGFloat(index) * 9 + CGFloat(index * index) * 0.65
+        var arc = Path()
+        arc.move(to: CGPoint(x: -20, y: distance + 12))
+        arc.addCurve(
+          to: CGPoint(x: size.width * 0.85, y: -18 + distance * 0.20),
+          control1: CGPoint(x: size.width * 0.18, y: distance - 24),
+          control2: CGPoint(x: size.width * 0.42, y: distance + 30))
+        var shadow = context
+        shadow.translateBy(x: 0, y: 1.5)
+        shadow.addFilter(.blur(radius: 1.2))
+        shadow.stroke(arc, with: .color(.black.opacity(0.09)), lineWidth: 2)
+        context.stroke(arc, with: .color(.white.opacity(0.075)), lineWidth: 0.8)
+      }
+    }
+    .mask {
+      LinearGradient(colors: [.white, .white.opacity(0.35), .clear],
+        startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+    .accessibilityHidden(true)
+    .allowsHitTesting(false)
   }
 }

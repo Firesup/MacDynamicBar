@@ -75,12 +75,91 @@ struct LockScreenNativeForeground {
   #endif
 }
 
-/// Paint a new background from color samples. The cover image stays in the player window.
+/// A small, deterministic palette resolved only when the selected cover changes.
+@MainActor
+struct LockScreenAlbumPalette {
+  struct Sample {
+    let red: Double
+    let green: Double
+    let blue: Double
+
+    var luminance: Double { red * 0.2126 + green * 0.7152 + blue * 0.0722 }
+    var chroma: Double { max(red, green, blue) - min(red, green, blue) }
+    var color: Color { Color(red: red, green: green, blue: blue) }
+    func scaled(_ factor: Double) -> Sample {
+      Sample(red: red * factor, green: green * factor, blue: blue * factor)
+    }
+  }
+
+  let dark: Sample
+  let midtone: Sample
+  let accent: Sample
+
+  static let fallback = LockScreenAlbumPalette(
+    dark: Sample(red: 0.035, green: 0.035, blue: 0.045),
+    midtone: Sample(red: 0.16, green: 0.16, blue: 0.18),
+    accent: Sample(red: 0.28, green: 0.28, blue: 0.30))
+
+  static func extract(from image: CGImage) -> Self {
+    let side = 32
+    var bytes = [UInt8](repeating: 0, count: side * side * 4)
+    let rendered = bytes.withUnsafeMutableBytes { pixels -> Bool in
+      guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+        let context = CGContext(
+          data: pixels.baseAddress, width: side, height: side, bitsPerComponent: 8,
+          bytesPerRow: side * 4, space: space,
+          bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue
+            | CGImageAlphaInfo.premultipliedLast.rawValue)
+      else { return false }
+      context.interpolationQuality = .high
+      context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+      return true
+    }
+    guard rendered else { return fallback }
+
+    // Quantized groups keep isolated logos from displacing substantial album colours.
+    var groups: [Int: (red: Double, green: Double, blue: Double, count: Int)] = [:]
+    for offset in stride(from: 0, to: bytes.count, by: 4) {
+      let alpha = Double(bytes[offset + 3])
+      guard alpha >= 128 else { continue }
+      let red = min(1, Double(bytes[offset]) / alpha)
+      let green = min(1, Double(bytes[offset + 1]) / alpha)
+      let blue = min(1, Double(bytes[offset + 2]) / alpha)
+      let key = Int(red * 7) * 64 + Int(green * 7) * 8 + Int(blue * 7)
+      let group = groups[key, default: (0, 0, 0, 0)]
+      groups[key] = (group.red + red, group.green + green, group.blue + blue, group.count + 1)
+    }
+    let total = groups.values.reduce(0) { $0 + $1.count }
+    guard total > 0 else { return fallback }
+    let populated = groups.sorted { $0.key < $1.key }.filter {
+      $0.value.count >= max(2, Int(Double(total) * 0.015))
+    }.map { entry in
+      let group = entry.value
+      let count = Double(group.count)
+      return (sample: Sample(red: group.red / count, green: group.green / count,
+                             blue: group.blue / count), count: count)
+    }
+    guard let dominant = populated.max(by: { $0.count < $1.count }),
+      let vivid = populated.max(by: {
+        $0.count * (0.15 + $0.sample.chroma * 3)
+          < $1.count * (0.15 + $1.sample.chroma * 3)
+      }) else { return fallback }
+    let accent = vivid.sample.scaled(0.86)
+    let midtone = dominant.sample.luminance < 0.06
+      ? accent.scaled(0.55) : dominant.sample.scaled(0.65)
+    let shadow = populated.min { $0.sample.luminance < $1.sample.luminance }!.sample
+    let dark = shadow.luminance < 0.12 ? shadow.scaled(0.65) : midtone.scaled(0.18)
+    return Self(dark: dark, midtone: midtone, accent: accent)
+  }
+}
+
+/// Paint broad pools of album colour while keeping the native clock region subdued.
 struct LockScreenArtworkBackdrop: View {
-  private let colors: [Color]
+  private let palette: LockScreenAlbumPalette
 
   init(artwork: NSImage) {
-    colors = Self.sampleColors(from: artwork)
+    palette = LockScreenArtwork.bestBitmap(artwork).map(LockScreenAlbumPalette.extract)
+      ?? .fallback
   }
 
   var body: some View {
@@ -93,39 +172,28 @@ struct LockScreenArtworkBackdrop: View {
             [0, 0.5], [0.48, 0.56], [1, 0.5],
             [0, 1], [0.5, 1], [1, 1],
           ],
-          colors: colors, background: colors[4], smoothsColors: true)
+          colors: [
+            palette.midtone.color, palette.dark.color, palette.midtone.color,
+            palette.accent.color, palette.dark.color, palette.accent.color,
+            palette.midtone.color, palette.accent.scaled(0.6).color, palette.dark.color,
+          ], background: palette.dark.color, smoothsColors: true)
       } else {
-        LinearGradient(
-          colors: [colors[0], colors[4], colors[8]],
-          startPoint: .topLeading, endPoint: .bottomTrailing)
+        GeometryReader { geometry in
+          ZStack {
+            palette.dark.color
+            RadialGradient(colors: [palette.accent.color, .clear],
+              center: .init(x: 0.05, y: 0.45), startRadius: 0,
+              endRadius: geometry.size.width * 0.7)
+            RadialGradient(colors: [palette.midtone.color, .clear],
+              center: .init(x: 0.95, y: 0.6), startRadius: 0,
+              endRadius: geometry.size.width * 0.65)
+          }
+        }
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .ignoresSafeArea()
     .accessibilityHidden(true)
     .allowsHitTesting(false)
-  }
-
-  private static func sampleColors(from artwork: NSImage) -> [Color] {
-    let fallback = Array(repeating: Color(white: 0.48), count: 9)
-    guard let image = LockScreenArtwork.bestBitmap(artwork) else { return fallback }
-    var bytes = [UInt8](repeating: 0, count: 36)
-    let sampled = bytes.withUnsafeMutableBytes { pixels -> Bool in
-      guard let context = CGContext(
-        data: pixels.baseAddress, width: 3, height: 3, bitsPerComponent: 8, bytesPerRow: 12,
-        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-      ) else { return false }
-      context.interpolationQuality = .high
-      context.draw(image, in: CGRect(x: 0, y: 0, width: 3, height: 3))
-      return true
-    }
-    guard sampled else { return fallback }
-    return stride(from: 0, to: bytes.count, by: 4).map { offset in
-      // Mix the samples with a light neutral to keep the album's hues but soften contrast.
-      Color(
-        red: 0.31 + Double(bytes[offset]) / 255 * 0.51,
-        green: 0.31 + Double(bytes[offset + 1]) / 255 * 0.51,
-        blue: 0.31 + Double(bytes[offset + 2]) / 255 * 0.51)
-    }
   }
 }
