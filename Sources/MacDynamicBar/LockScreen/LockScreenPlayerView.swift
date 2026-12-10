@@ -30,7 +30,7 @@ struct LockScreenPlayerView: View {
   }
 
   var body: some View {
-    VStack(spacing: 8) {
+    VStack(spacing: showsArtworkThumbnail ? 8 : 4) {
       HStack(spacing: 13) {
         if showsArtworkThumbnail {
           if let onExpandArtwork {
@@ -41,12 +41,12 @@ struct LockScreenPlayerView: View {
             artworkThumbnail.accessibilityHidden(true)
           }
         }
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: showsArtworkThumbnail ? .leading : .center, spacing: 4) {
           Text(player.track?.title ?? player.title)
             .font(.system(size: 15, weight: .bold)).lineLimit(1)
           Text(player.track?.artist ?? "")
             .font(.system(size: 12, weight: .bold)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
-        }.frame(maxWidth: .infinity, alignment: .leading)
+        }.frame(maxWidth: .infinity, alignment: showsArtworkThumbnail ? .leading : .center)
         if settings.audioReactive {
           PlaybackIndicator(isPlaying: player.isPlaying, audio: audio, style: .lockScreen)
         }
@@ -57,20 +57,39 @@ struct LockScreenPlayerView: View {
         let duration = player.duration
         let hasDuration = duration.isFinite && duration > 0
         let elapsed = hasDuration ? progress * duration : 0
-        VStack(spacing: 4) {
-          GeometryReader { geometry in
-            Capsule().fill(.white.opacity(0.25))
-              .overlay(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.94)).frame(width: geometry.size.width * progress)
+        Group {
+          if showsArtworkThumbnail {
+            VStack(spacing: 4) {
+              GeometryReader { geometry in
+                Capsule().fill(.white.opacity(0.25))
+                  .overlay(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.94)).frame(width: geometry.size.width * progress)
+                  }
+              }.frame(height: 5)
+              HStack {
+                Text(hasDuration ? timeLabel(elapsed) : "–:––")
+                Spacer()
+                Text(hasDuration ? "−" + timeLabel(duration - elapsed) : "–:––")
               }
-          }.frame(height: 5)
-          HStack {
-            Text(hasDuration ? timeLabel(elapsed) : "–:––")
-            Spacer()
-            Text(hasDuration ? "−" + timeLabel(duration - elapsed) : "–:––")
+              .font(.system(size: 10, weight: .bold).monospacedDigit())
+              .foregroundStyle(.white.opacity(0.78))
+            }
+          } else {
+            HStack(spacing: 6) {
+              Text(hasDuration ? timeLabel(elapsed) : "–:––")
+              Capsule().fill(.white.opacity(0.25))
+                .overlay(alignment: .leading) {
+                  GeometryReader { geometry in
+                    Capsule().fill(.white.opacity(0.94))
+                      .frame(width: geometry.size.width * progress)
+                  }
+                }
+                .frame(height: 4)
+              Text(hasDuration ? "−" + timeLabel(duration - elapsed) : "–:––")
+            }
+            .font(.system(size: 9, weight: .medium).monospacedDigit())
+            .foregroundStyle(.white.opacity(0.78))
           }
-          .font(.system(size: 10, weight: .bold).monospacedDigit())
-          .foregroundStyle(.white.opacity(0.78))
         }
           .accessibilityElement(children: .ignore)
           .accessibilityLabel("Playback progress")
@@ -89,7 +108,7 @@ struct LockScreenPlayerView: View {
           playbackButton(.previous, symbol: "backward.fill", label: "Previous track", size: 18)
           playbackButton(
             .toggle, symbol: player.isPlaying ? "pause.fill" : "play.fill",
-            label: player.isPlaying ? "Pause" : "Play", size: 23)
+            label: player.isPlaying ? "Pause" : "Play", size: showsArtworkThumbnail ? 23 : 20)
           playbackButton(.next, symbol: "forward.fill", label: "Next track", size: 18)
         }
         .disabled(!player.canControlPlayback)
@@ -103,7 +122,7 @@ struct LockScreenPlayerView: View {
     }
       .padding(.horizontal, 16)
       .padding(.top, 12)
-      .padding(.bottom, 4)
+      .padding(.bottom, showsArtworkThumbnail ? 4 : 12)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .foregroundStyle(.white)
       .shadow(color: .black.opacity(0.38), radius: 2, y: 1)
@@ -130,6 +149,7 @@ struct LockScreenPlayerView: View {
               }
             }
             if appearance == .clearGlass {
+              LockScreenRefractedGlass(artwork: player.artwork).opacity(0.65)
               LockScreenGlassRipples()
             } else {
               // The sheen is painted into the card, even when backdrop sampling is unavailable.

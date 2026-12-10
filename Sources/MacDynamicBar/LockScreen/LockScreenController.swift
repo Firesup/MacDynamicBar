@@ -4,7 +4,7 @@ import SwiftUI
 import os
 
 struct LockScreenGeometry {
-  static let artworkSpacing: CGFloat = 14
+  static let artworkSpacing: CGFloat = 32
 
   /// Minnow's layout reserves the bottom 20% and top 26% for native lock-screen UI.
   static func playerFrame(screen: CGRect) -> CGRect {
@@ -15,17 +15,25 @@ struct LockScreenGeometry {
   }
   static func artworkSideLimit(screen: CGRect) -> CGFloat {
     let compact = playerFrame(screen: screen)
-    let available = screen.minY + screen.height * 0.74 - compact.maxY - artworkSpacing
-    return max(0, min(400, available, screen.width - 40))
+    let available = screen.minY + screen.height * 0.74 - compact.minY - artworkSpacing
+    let side = min(available - 128, available / 1.29)
+    return max(0, min(400, side, screen.width - 40))
+  }
+
+  static func expandedPlayerSize(compact: CGSize, side: CGFloat) -> CGSize {
+    guard side > 0 else { return compact }
+    return CGSize(width: min(compact.width, max(260, side * 0.70)),
+                  height: min(compact.height, max(128, (side * 29 / 100).rounded(.down))))
   }
 
   static func artworkFrame(screen: CGRect, side: CGFloat) -> CGRect {
     let compact = playerFrame(screen: screen)
     guard side > 0 else { return compact }
-    let width = min(screen.width - 40, max(compact.width, side + 32))
+    let player = expandedPlayerSize(compact: compact.size, side: side)
+    let width = min(screen.width - 40, max(player.width, side + 32))
     return CGRect(
       x: screen.midX - width / 2, y: compact.minY,
-      width: width, height: compact.height + artworkSpacing + side)
+      width: width, height: player.height + artworkSpacing + side)
   }
   static func accepts(_ point: CGPoint, size: CGSize) -> Bool {
     CGRect(origin: .zero, size: size).contains(point)
@@ -82,7 +90,13 @@ struct LockSessionSnapshot {
   private var presenter: (any LockScreenPresenting)?
   private var panel: LockMediaPanel?
   private var artworkBackdrop: LockMediaPanel?
+  private var backdropPresenter: SkyLightLockScreenPresenter?
   private var backdropPlacementDeadline: Date?
+  #if DEBUG
+  private let probeLevel = ProcessInfo.processInfo.environment["MINNOW_BACKDROP_PROBE_LEVEL"]
+    .flatMap(Int32.init).flatMap { [100, 200, 300, 350, 399].contains($0) ? $0 : nil }
+  private var probeDismissal: Task<Void, Never>?
+  #endif
   private var placed = false
   private var failure: String?
   private var lifecycle = LockScreenLifecycle()
@@ -340,10 +354,11 @@ struct LockSessionSnapshot {
     let compact = LockScreenGeometry.playerFrame(screen: screen)
     let expanded = LockScreenGeometry.artworkFrame(screen: screen, side: side)
     if let hosting = panel.contentView as? LockCardHostingView<LockScreenArtworkScene> {
-      let card = CGRect(x: (expanded.width - compact.width) / 2, y: 0,
-                        width: compact.width, height: compact.height)
+      let player = LockScreenGeometry.expandedPlayerSize(compact: compact.size, side: side)
+      let card = CGRect(x: (expanded.width - player.width) / 2, y: 0,
+                        width: player.width, height: player.height)
       let cover = CGRect(x: (expanded.width - side) / 2,
-                         y: compact.height + LockScreenGeometry.artworkSpacing,
+                         y: player.height + LockScreenGeometry.artworkSpacing,
                          width: side, height: side)
       hosting.acceptsPoint = { card.contains($0) || cover.contains($0) }
     }
@@ -356,6 +371,9 @@ struct LockSessionSnapshot {
       return
     }
     let content = LockScreenArtworkBackdrop(artwork: artwork)
+    #if DEBUG
+    if probeLevel != nil, artworkBackdrop != nil { return }
+    #endif
     if let backdrop = artworkBackdrop,
       let hosting = backdrop.contentView as? NSHostingView<LockScreenArtworkBackdrop>
     {
@@ -382,14 +400,25 @@ struct LockSessionSnapshot {
     hosting.frame = CGRect(origin: .zero, size: screen.size)
     hosting.autoresizingMask = [.width, .height]
     backdrop.contentView = hosting
+    #if DEBUG
+    if probeLevel != nil {
+      let marker = NSHostingView(rootView: Color(nsColor: .magenta))
+      backdrop.contentView = marker
+      backdrop.setFrame(CGRect(x: screen.midX - 32, y: screen.midY - 20,
+                               width: 64, height: 40), display: false)
+    } else {
+      backdrop.setFrame(screen, display: false)
+    }
+    #else
     backdrop.setFrame(screen, display: false)
+    #endif
     artworkBackdrop = backdrop
     backdropPlacementDeadline = .now.addingTimeInterval(2)
     if placed { placeArtworkBackdrop() }
   }
 
   private func placeArtworkBackdrop() {
-    guard let backdrop = artworkBackdrop, let presenter, allowsArtworkInteraction else { return }
+    guard let backdrop = artworkBackdrop, allowsArtworkInteraction else { return }
     guard let card = panel, let screen = card.screen,
       let native = LockScreenNativeForeground.on(screen)
     else {
@@ -402,10 +431,28 @@ struct LockSessionSnapshot {
       backdrop.level = level
     }
     do {
-      try presenter.place(window: backdrop.windowNumber) {
-        backdrop.orderFrontRegardless()
-        backdrop.displayIfNeeded()
+      // A separate screen-lock-level space lets native foreground window levels
+      // participate in ordering. The card's level-400 space overrides those levels.
+      if backdropPresenter == nil {
+        #if DEBUG
+        let level = probeLevel ?? 300
+        #else
+        let level: Int32 = 300
+        #endif
+        backdropPresenter = try SkyLightLockScreenPresenter.load(absoluteLevel: level)
       }
+      #if DEBUG
+      if probeLevel != nil {
+        try backdropPresenter?.place(window: backdrop.windowNumber) {
+          backdrop.orderFrontRegardless()
+          backdrop.displayIfNeeded()
+        }
+      } else {
+        try adoptBackdrop(backdrop, native: native)
+      }
+      #else
+      try adoptBackdrop(backdrop, native: native)
+      #endif
       guard allowsArtworkInteraction else {
         closeArtworkBackdrop()
         return
@@ -419,6 +466,15 @@ struct LockSessionSnapshot {
       if backdropPlacementDeadline != nil {
         logArtworkOrdering(result: "verified", native: native, above: above)
       }
+      #if DEBUG
+      if let probeLevel, probeDismissal == nil {
+        logger.info("Backdrop probe passed ordering at space level \(probeLevel)")
+        probeDismissal = Task { [weak self] in
+          do { try await Task.sleep(for: .seconds(4)) } catch { return }
+          self?.closeArtworkBackdrop()
+        }
+      }
+      #endif
       backdrop.alphaValue = 1
       backdropPlacementDeadline = nil
     } catch {
@@ -427,6 +483,14 @@ struct LockSessionSnapshot {
       logArtworkOrdering(result: "placement failed", native: native)
       logger.error("artwork backdrop unavailable: \(String(describing: error), privacy: .public)")
       closeArtworkBackdrop()
+    }
+  }
+
+  private func adoptBackdrop(_ backdrop: LockMediaPanel, native: LockScreenNativeForeground) throws {
+    guard let nativeWindow = native.ids.sorted().first else { return }
+    try backdropPresenter?.placeBelowNative(window: backdrop.windowNumber, native: nativeWindow) {
+      backdrop.orderFrontRegardless()
+      backdrop.displayIfNeeded()
     }
   }
 
@@ -456,12 +520,21 @@ struct LockSessionSnapshot {
   }
 
   private func closeArtworkBackdrop() {
+    #if DEBUG
+    probeDismissal?.cancel()
+    probeDismissal = nil
+    #endif
     backdropPlacementDeadline = nil
-    guard let backdrop = artworkBackdrop else { return }
+    guard let backdrop = artworkBackdrop else {
+      do { try backdropPresenter?.hide(window: nil) } catch {
+        logger.error("artwork space cleanup: \(String(describing: error), privacy: .public)")
+      }
+      return
+    }
     let window = backdrop.windowNumber
     backdrop.alphaValue = 0
     backdrop.orderOut(nil)
-    do { try presenter?.conceal(window: window) } catch {
+    do { try backdropPresenter?.hide(window: window) } catch {
       logger.error("artwork backdrop cleanup: \(String(describing: error), privacy: .public)")
     }
     backdrop.close()

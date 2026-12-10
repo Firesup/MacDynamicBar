@@ -148,6 +148,7 @@ import Testing
 @MainActor private final class SkyLightFixture {
   var calls: [String] = []
   var failure: String?
+  var expectedLevel: Int32 = 400
   var failureCode: Int32 = -1
   func result(_ name: String) -> Int32 {
     calls.append(name)
@@ -157,7 +158,7 @@ import Testing
     .init(connection: { self.calls.append("connection"); return 1 },
       create: { _, _, _ in self.calls.append("create"); return 42 },
       level: { _, space, level in
-        #expect(space == 42 && level == 400)
+        #expect(space == 42 && level == self.expectedLevel)
         return self.result("level")
       },
       show: { _, _ in self.calls.append("show") },
@@ -375,4 +376,32 @@ func compactLockCardRendersAppearancesWithoutStartingAnotherMediaSession() async
   try presenter.hide()
   #expect(fixture.calls.filter { $0 == "destroy" }.count == 2)
   #expect(fixture.calls.filter { $0 == "conceal" }.count == 1)
+}
+
+
+@Test @MainActor func backdropUsesScreenLockSpaceAndCleansUpIndependently() throws {
+  let card = SkyLightFixture()
+  let backdrop = SkyLightFixture()
+  backdrop.expectedLevel = 300
+  let cardPresenter = SkyLightLockScreenPresenter(functions: card.functions)
+  let backdropPresenter = SkyLightLockScreenPresenter(
+    functions: backdrop.functions, absoluteLevel: 300)
+  try cardPresenter.place(window: 123)
+  try backdropPresenter.place(window: 123)
+  try backdropPresenter.hide(window: 123)
+  #expect(!card.calls.contains("hide"))
+  #expect(backdrop.calls.suffix(3) == ["conceal", "hide", "destroy"])
+  try cardPresenter.hide(window: 123)
+}
+
+@Test func expandedPlayerGeometryMatchesVisibleCardAndCover() {
+  let screen = CGRect(x: -1470, y: 0, width: 1470, height: 956)
+  let compact = LockScreenGeometry.playerFrame(screen: screen)
+  let player = LockScreenGeometry.expandedPlayerSize(compact: compact.size, side: 400)
+  let panel = LockScreenGeometry.artworkFrame(screen: screen, side: 400)
+  #expect(player.width == 280)
+  #expect(player.height == 128)
+  #expect(panel.height == player.height + LockScreenGeometry.artworkSpacing + 400)
+  #expect(screen.contains(panel))
+  #expect(LockScreenGeometry.expandedPlayerSize(compact: compact.size, side: 0) == compact.size)
 }

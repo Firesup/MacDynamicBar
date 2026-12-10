@@ -143,6 +143,7 @@ struct LockScreenArtworkScene: View {
     let visiblePixels = max(originalPixels, upgradePixels)
     let requestedSide = min(maximumCoverSide, CGFloat(visiblePixels) / backingScale).rounded(.down)
     let side = presentation.isExpanded && requestedSide >= 80 ? requestedSide : 0
+    let playerSize = LockScreenGeometry.expandedPlayerSize(compact: compactSize, side: side)
     let backdrop = side > 0 && !reduceTransparency ? (useUpgrade ? upgrade : player.artwork) : nil
 
     VStack(spacing: LockScreenGeometry.artworkSpacing) {
@@ -159,7 +160,7 @@ struct LockScreenArtworkScene: View {
         .transition(reduceMotion ? .opacity : .scale(scale: 0.94, anchor: .bottom).combined(with: .opacity))
       }
       playerCard(showThumbnail: side == 0)
-        .frame(width: compactSize.width, height: compactSize.height)
+        .frame(width: playerSize.width, height: playerSize.height)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeInOut(duration: 0.25), value: side)

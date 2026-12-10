@@ -1,4 +1,6 @@
 import AppKit
+import CoreImage
+import CoreImage.CIFilterBuiltins
 import SwiftUI
 
 /// Quartz lists windows front to back, but can omit protected lock-screen windows.
@@ -153,47 +155,109 @@ struct LockScreenAlbumPalette {
   }
 }
 
-/// Paint broad pools of album colour while keeping the native clock region subdued.
+/// Render from the cover pixels once per artwork update, outside the playback timeline.
 struct LockScreenArtworkBackdrop: View {
+  private let artwork: CGImage?
+  private let identity: ObjectIdentifier
   private let palette: LockScreenAlbumPalette
+  @State private var rendered: (identity: ObjectIdentifier, image: CGImage)?
 
   init(artwork: NSImage) {
-    palette = LockScreenArtwork.bestBitmap(artwork).map(LockScreenAlbumPalette.extract)
-      ?? .fallback
+    identity = ObjectIdentifier(artwork)
+    let bitmap = LockScreenArtwork.bestBitmap(artwork)
+    self.artwork = bitmap
+    palette = bitmap.map(LockScreenAlbumPalette.extract) ?? .fallback
   }
 
   var body: some View {
-    Group {
-      if #available(macOS 15, *) {
-        MeshGradient(
-          width: 3, height: 3,
-          points: [
-            [0, 0], [0.5, 0], [1, 0],
-            [0, 0.5], [0.48, 0.56], [1, 0.5],
-            [0, 1], [0.5, 1], [1, 1],
-          ],
-          colors: [
-            palette.midtone.color, palette.dark.color, palette.midtone.color,
-            palette.accent.color, palette.dark.color, palette.accent.color,
-            palette.midtone.color, palette.accent.scaled(0.6).color, palette.dark.color,
-          ], background: palette.dark.color, smoothsColors: true)
-      } else {
-        GeometryReader { geometry in
-          ZStack {
-            palette.dark.color
-            RadialGradient(colors: [palette.accent.color, .clear],
-              center: .init(x: 0.05, y: 0.45), startRadius: 0,
-              endRadius: geometry.size.width * 0.7)
-            RadialGradient(colors: [palette.midtone.color, .clear],
-              center: .init(x: 0.95, y: 0.6), startRadius: 0,
-              endRadius: geometry.size.width * 0.65)
-          }
+    GeometryReader { geometry in
+      ZStack {
+        palette.dark.color
+        if let rendered, rendered.identity == identity {
+          Image(decorative: rendered.image, scale: 1)
+            .resizable()
+            .interpolation(.high)
+            .scaledToFill()
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .clipped()
         }
       }
     }
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
     .ignoresSafeArea()
     .accessibilityHidden(true)
     .allowsHitTesting(false)
+    .task(id: identity) {
+      guard let artwork, rendered?.identity != identity else { return }
+      let image = await Task.detached(priority: .utility) {
+        LockScreenCoverBlur.render(artwork)
+      }.value
+      guard !Task.isCancelled, let image else { return }
+      rendered = (identity, image)
+    }
+  }
+}
+
+enum LockScreenCoverBlur {
+  private static let context = CIContext()
+
+  nonisolated static func render(_ artwork: CGImage, rippled: Bool = false) -> CGImage? {
+    let input = CIImage(cgImage: artwork)
+    let scale = 256 / max(input.extent.width, input.extent.height)
+    let resized = input.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+    let blur = CIFilter.gaussianBlur()
+    blur.inputImage = resized.clampedToExtent()
+    blur.radius = Float(min(resized.extent.width, resized.extent.height) * 0.13)
+    let color = CIFilter.colorControls()
+    color.inputImage = blur.outputImage?.cropped(to: resized.extent)
+    color.saturation = 1.15
+    let vignette = CIFilter.vignette()
+    vignette.inputImage = color.outputImage
+    vignette.intensity = 0.5
+    vignette.radius = 1.6
+    guard let output = vignette.outputImage else { return nil }
+    if rippled {
+      let waves = CIFilter.stripesGenerator()
+      waves.center = CGPoint(x: 25, y: 40)
+      waves.width = 9
+      waves.sharpness = 0.35
+      let distortion = CIFilter.displacementDistortion()
+      distortion.inputImage = output.clampedToExtent()
+      distortion.displacementImage = waves.outputImage?
+        .transformed(by: CGAffineTransform(rotationAngle: 0.6))
+      distortion.scale = 12
+      if let refracted = distortion.outputImage {
+        return context.createCGImage(refracted, from: resized.extent)
+      }
+    }
+    return context.createCGImage(output, from: resized.extent)
+  }
+}
+
+
+struct LockScreenRefractedGlass: View {
+  let artwork: NSImage?
+  @State private var texture: CGImage?
+
+  var body: some View {
+    GeometryReader { geometry in
+      if let texture {
+        Image(decorative: texture, scale: 1).resizable().scaledToFill()
+          .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+          .overlay(.black.opacity(0.25))
+      }
+    }
+    .task(id: artwork.map(ObjectIdentifier.init)) {
+      guard let cover = LockScreenArtwork.bestBitmap(artwork) else {
+        texture = nil
+        return
+      }
+      let image = await Task.detached(priority: .utility) {
+        LockScreenCoverBlur.render(cover, rippled: true)
+      }.value
+      guard !Task.isCancelled else { return }
+      texture = image
+    }
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
   }
 }

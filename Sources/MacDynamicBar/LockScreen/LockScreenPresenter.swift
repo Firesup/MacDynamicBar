@@ -33,15 +33,19 @@ final class SkyLightLockScreenPresenter: LockScreenPresenting {
   private let logger = Logger(subsystem: "com.minnow.MacDynamicBar", category: "LockScreen")
   private let functions: Functions
   private let handle: UnsafeMutableRawPointer?
+  private var joinNative: ((Int32, Int, UInt32) throws -> Void)?
+  private let absoluteLevel: Int32
   private var connection: Int32 = 0
   private var space: UInt64 = 0
 
-  init(functions: Functions, handle: UnsafeMutableRawPointer? = nil) {
+  init(functions: Functions, handle: UnsafeMutableRawPointer? = nil, absoluteLevel: Int32 = 400) {
+    self.absoluteLevel = absoluteLevel
     self.functions = functions
     self.handle = handle
   }
 
   static func load(
+    absoluteLevel: Int32 = 400,
     resolveSymbol: (UnsafeMutableRawPointer, String) -> UnsafeMutableRawPointer? = { dlsym($0, $1) }
   ) throws -> SkyLightLockScreenPresenter {
     guard let handle = dlopen(
@@ -117,7 +121,21 @@ final class SkyLightLockScreenPresenter: LockScreenPresenting {
           destroy(cid, sid)
           return contains(copySpaces(cid, 0x7), sid) == false ? 0 : -1
         })
-      return SkyLightLockScreenPresenter(functions: functions, handle: handle)
+      let addToSpaces = try resolve("SLSAddWindowsToSpaces",
+        (@convention(c) (Int32, CFArray, CFArray) -> Int32).self)
+      let presenter = SkyLightLockScreenPresenter(
+        functions: functions, handle: handle, absoluteLevel: absoluteLevel)
+      presenter.joinNative = { cid, window, native in
+        guard let spaces = copyWindowSpaces(cid, 0x7, [native] as CFArray)?
+          .takeRetainedValue(), CFArrayGetCount(spaces) > 0 else {
+          throw LockScreenPresentationError(description: "Native lock space unavailable")
+        }
+        let result = addToSpaces(cid, [window] as CFArray, spaces)
+        guard result == 0 else {
+          throw LockScreenPresentationError(description: "Native lock space adoption failed")
+        }
+      }
+      return presenter
     } catch {
       dlclose(handle)
       throw error
@@ -140,12 +158,21 @@ final class SkyLightLockScreenPresenter: LockScreenPresenting {
         throw LockScreenPresentationError(description: "SkyLight space creation failed")
       }
     }
-    try check(functions.level(connection, space, 400), "set space level")
+    try check(functions.level(connection, space, absoluteLevel), "set space level")
     // The space must be shown before adoption, and AppKit must register/order the
     // window before WindowServer can move it. Repeat the whole sequence on wake.
     functions.show(connection, [space] as CFArray)
     orderWindow()
     try check(functions.add(connection, space, [windowID] as CFArray, 7), "adopt panel")
+  }
+
+  func placeBelowNative(window: Int, native: UInt32, orderWindow: () -> Void) throws {
+    connection = functions.connection()
+    guard let joinNative else {
+      throw LockScreenPresentationError(description: "Native space adoption unavailable")
+    }
+    orderWindow()
+    try joinNative(connection, window, native)
   }
 
   func hide(window: Int? = nil) throws {
