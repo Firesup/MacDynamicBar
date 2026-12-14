@@ -15,7 +15,7 @@ struct IslandConfiguration: Equatable {
   var hoverHeightIncrease: CGFloat = 8
 
   var expandedWidth: CGFloat = 408
-  var expandedContentHeight: CGFloat = 136
+  var expandedContentHeight: CGFloat = 120
 
   /// Short expanded islands show players and activities on one row.
   var usesSingleRow: Bool { expandedContentHeight < 100 }
