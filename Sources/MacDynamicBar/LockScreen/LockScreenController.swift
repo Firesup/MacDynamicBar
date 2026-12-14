@@ -574,7 +574,7 @@ struct LockSessionSnapshot {
     probeDismissal = nil
     #endif
     backdropPlacementDeadline = nil
-    LockScreenGlassSource.shared.backdrop = nil
+    LockScreenGlassSource.shared.expanded = false
     guard let backdrop = artworkBackdrop else {
       do { try backdropPresenter?.hide(window: nil) } catch {
         logger.error("artwork space cleanup: \(String(describing: error), privacy: .public)")

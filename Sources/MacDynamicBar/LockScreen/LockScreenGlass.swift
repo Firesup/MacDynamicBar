@@ -2,6 +2,7 @@ import AppKit
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import Observation
+import os
 import SwiftUI
 
 /// What the lock-screen card sits in front of. Minnow cannot capture the lock
@@ -11,12 +12,13 @@ import SwiftUI
 final class LockScreenGlassSource {
   static let shared = LockScreenGlassSource()
 
-  /// The rendered album backdrop while it is on screen.
-  var backdrop: CGImage?
+  /// While the album backdrop is up, the card sits directly over Minnow's own
+  /// live backdrop window, so the system glass shows it through unaided.
+  var expanded = false
   private(set) var wallpaper: CGImage?
   private var wallpaperURL: URL?
 
-  var current: CGImage? { backdrop ?? wallpaper }
+  var current: CGImage? { expanded ? nil : wallpaper }
 
   func loadWallpaper(for screen: NSScreen) {
     guard let url = NSWorkspace.shared.desktopImageURL(for: screen), url != wallpaperURL else { return }
@@ -29,7 +31,13 @@ final class LockScreenGlassSource {
           kCGImageSourceThumbnailMaxPixelSize: 2560,
           kCGImageSourceCreateThumbnailWithTransform: true,
         ] as CFDictionary)
-      else { return }
+      else {
+        // macOS keeps showing a wallpaper whose file was moved or deleted; the
+        // card then falls back to plain system glass.
+        Logger(subsystem: "com.minnow.MacDynamicBar", category: "LockScreen")
+          .error("wallpaper unreadable for glass lens: \(url.lastPathComponent, privacy: .public)")
+        return
+      }
       await MainActor.run { [weak self] in
         if self?.wallpaperURL == url { self?.wallpaper = image }
       }
@@ -91,8 +99,8 @@ struct LockScreenScreenFrameReader: NSViewRepresentable {
   }
 }
 
-/// Clear glass: a softly blurred view of what is behind the card, rippled near
-/// its edges and most strongly at the upper-left corner, as in the reference.
+/// Clear glass as a thick lens: the scene behind the card, magnified and sharp,
+/// bent strongly along a bevel at the card's edges, as in the reference.
 struct LockScreenRippleGlass: View {
   var cornerRadius: CGFloat = 26
   @State private var placement: (rect: CGRect, screen: CGRect, scale: CGFloat)?
@@ -107,10 +115,19 @@ struct LockScreenRippleGlass: View {
             .resizable()
             .frame(width: geometry.size.width, height: geometry.size.height)
           // Dims the refracted scene enough for white text, as in the reference.
-          Color.black.opacity(0.12)
+          Color.black.opacity(0.06)
         }
       }
       .task(id: renderKey(size: geometry.size)) { await render(size: geometry.size) }
+    }
+    .overlay {
+      // Light caught inside the bevel, strongest at the upper left.
+      RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        .strokeBorder(LinearGradient(
+          colors: [.white.opacity(0.16), .white.opacity(0.03), .white.opacity(0.08)],
+          startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 10)
+        .blur(radius: 6)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
     .overlay {
       // Bright upper-left rim fading around the edge, as on thick glass.
@@ -168,14 +185,10 @@ enum LockScreenRippleField {
     return map
   }
 
-  /// Height at a pixel: ripple bands running parallel to the nearest edge, fading
-  /// out within ~35 pt (at 2x) and strongest at the upper-left corner.
+  /// Height at a pixel: a rounded bevel that rises over the outer ~30 pt (at 2x)
+  /// of the card, so light bends most at the edges and the middle stays flat.
   nonisolated static func height(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> Double {
-    let edge = min(x, y, w - x, h - y)
-    let reach = exp(-max(0, edge) / 70)
-    let corner = 1 - 0.65 * (x / w + y / h) / 2
-    let warp = 0.6 * sin(x / 53 + y / 89)
-    return reach * corner * sin(edge / 7 + warp)
+    exp(-max(0, min(x, y, w - x, h - y)) / 60)
   }
 
   nonisolated private static func make(size: CGSize) -> CGImage? {
@@ -189,8 +202,8 @@ enum LockScreenRippleField {
         let dx = (Self.height(x + 1, y, w, h) - Self.height(x - 1, y, w, h)) / 2
         let dy = (Self.height(x, y + 1, w, h) - Self.height(x, y - 1, w, h)) / 2
         let index = (row * width + column) * 4
-        bytes[index] = UInt8(max(0, min(255, 127.5 + dx * 400)))
-        bytes[index + 1] = UInt8(max(0, min(255, 127.5 + dy * 400)))
+        bytes[index] = UInt8(max(0, min(255, 127.5 + dx * 6000)))
+        bytes[index + 1] = UInt8(max(0, min(255, 127.5 + dy * 6000)))
         bytes[index + 2] = 128
         bytes[index + 3] = 255
       }
@@ -214,10 +227,13 @@ enum LockScreenRippleField {
         y: (screen.height - source.extent.height * fill) / 2)))
     // Screen-relative, bottom-left origin, matching Core Image.
     let local = card.offsetBy(dx: -screen.minX, dy: -screen.minY)
-    let toPixels = pixels.width / max(1, local.width)
+    // Magnify about the card's centre, like looking through a thick lens.
+    let magnification = 1.4
+    let toPixels = pixels.width / max(1, local.width) * magnification
     let cropped = filled
-      .transformed(by: CGAffineTransform(translationX: -local.minX, y: -local.minY)
-        .concatenating(CGAffineTransform(scaleX: toPixels, y: toPixels)))
+      .transformed(by: CGAffineTransform(translationX: -local.midX, y: -local.midY)
+        .concatenating(CGAffineTransform(scaleX: toPixels, y: toPixels))
+        .concatenating(CGAffineTransform(translationX: pixels.width / 2, y: pixels.height / 2)))
     let extent = CGRect(origin: .zero, size: pixels)
     // Core Image's y axis is flipped relative to the map's rows; flip the map to match.
     let map = CIImage(cgImage: displacement)
@@ -225,16 +241,14 @@ enum LockScreenRippleField {
     let distortion = CIFilter.displacementDistortion()
     distortion.inputImage = cropped.clampedToExtent()
     distortion.displacementImage = map
-    distortion.scale = Float(pixels.height * 0.07)
+    distortion.scale = Float(pixels.height * 0.28)
     let soften = CIFilter.gaussianBlur()
     soften.inputImage = distortion.outputImage
-    // A contained blur, so the background reads through as frosted glass.
-    soften.radius = Float(pixels.height / 90)
-    let tone = CIFilter.colorControls()
-    tone.inputImage = soften.outputImage?.cropped(to: extent)
-    tone.brightness = -0.05
-    tone.saturation = 1.05
-    guard let output = tone.outputImage else { return nil }
+    // Barely softened: the reference lens stays sharp.
+    soften.radius = 0.6
+    // No brightness offset here: Core Image works in linear light, where a small
+    // subtraction crushes a dark wallpaper to black. The view dims instead.
+    guard let output = soften.outputImage?.cropped(to: extent) else { return nil }
     return context.createCGImage(output, from: extent)
   }
 }

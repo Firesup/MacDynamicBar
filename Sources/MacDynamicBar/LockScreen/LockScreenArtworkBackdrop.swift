@@ -271,13 +271,8 @@ struct LockScreenArtworkBackdrop: View {
       }
     }
     .task(id: identity) {
-      if #available(macOS 15, *), meshColors.count == 12 {
-        // The card's glass refracts a still of the field behind it.
-        let renderer = ImageRenderer(content: LockScreenCoverMesh(colors: meshColors, time: 0)
-          .frame(width: 320, height: 200))
-        LockScreenGlassSource.shared.backdrop = renderer.cgImage
-        return
-      }
+      LockScreenGlassSource.shared.expanded = true
+      if #available(macOS 15, *), meshColors.count == 12 { return }
       guard let artwork, rendered?.identity != identity else { return }
       let frame = NSScreen.main?.frame.size ?? CGSize(width: 16, height: 10)
       let aspect = frame.width / max(1, frame.height)
@@ -286,7 +281,6 @@ struct LockScreenArtworkBackdrop: View {
       }.value
       guard !Task.isCancelled, let image else { return }
       rendered = (identity, image)
-      LockScreenGlassSource.shared.backdrop = image
     }
   }
 }
@@ -296,22 +290,25 @@ struct LockScreenArtworkBackdrop: View {
 /// scale with screen height.
 struct LockScreenClock: View {
   let size: CGSize
+  /// Fixed time for visual comparison renders; nil follows the clock.
+  var now: Date? = nil
 
   var body: some View {
     TimelineView(.everyMinute) { context in
       ZStack {
-        Text(Self.date(context.date))
+        Text(Self.date(now ?? context.date))
           .font(.system(size: size.height * 0.027, weight: .semibold))
           .foregroundStyle(.white.opacity(0.7))
           .position(x: size.width / 2, y: size.height * 0.108)
         // The native time is translucent glass that takes on the colour behind
         // it; plus-lighter over the blurred cover approximates that tint.
-        Text(Self.time(context.date))
-          .font(.system(size: size.height * 0.142, weight: .semibold, design: .rounded))
+        Text(Self.time(now ?? context.date))
+          // 96 pt digits on a 956 pt display; digit height is 0.729 of the size.
+          .font(Self.timeFont(size: size.height * 0.138))
+          // Translucent glass digits that let the colour behind tint them.
           .foregroundStyle(LinearGradient(
-            colors: [.white.opacity(0.72), .white.opacity(0.52)],
+            colors: [.white.opacity(0.66), .white.opacity(0.56)],
             startPoint: .top, endPoint: .bottom))
-          .blendMode(.plusLighter)
           .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
           .position(x: size.width / 2, y: size.height * 0.188)
       }
@@ -319,6 +316,25 @@ struct LockScreenClock: View {
     }
     .allowsHitTesting(false)
     .accessibilityHidden(true)
+  }
+
+  /// The default macOS 26 lock-screen clock face: the system's private
+  /// ".SF Soft Numeric" variable font, widened and weighted to match.
+  private static let softNumeric: CTFontDescriptor? = {
+    let url = URL(fileURLWithPath: "/System/Library/Fonts/ADTNumeric.ttc")
+    let all = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor] ?? []
+    guard let base = all.first(where: {
+      CTFontCopyFamilyName(CTFontCreateWithFontDescriptor($0, 12, nil)) as String == ".SF Soft Numeric"
+    }) else { return nil }
+    // Axis tags: 'wght' 1...1000, 'wdth' 30...150, 'SOFT' 0...100.
+    let axes: [UInt32: Double] = [0x7767_6874: 640, 0x7764_7468: 101, 0x534F_4654: 70]
+    return CTFontDescriptorCreateCopyWithAttributes(
+      base, [kCTFontVariationAttribute: axes as NSDictionary] as CFDictionary)
+  }()
+
+  static func timeFont(size: CGFloat) -> Font {
+    guard let softNumeric else { return .system(size: size, weight: .semibold, design: .rounded) }
+    return Font(CTFontCreateWithFontDescriptor(softNumeric, size, nil))
   }
 
   /// "Mon Dec 14": the native lock screen's abbreviated form, without commas.
