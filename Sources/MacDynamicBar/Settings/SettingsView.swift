@@ -431,7 +431,7 @@ struct MinnowSettingsView: View {
           "Deferred: system audio processing needs a separate audio engine. Use the equalizer in your music app for now."
         )
       }
-      SettingsGroup("Spotify Account") {
+      SettingsGroup("Spotify Account (Advanced)") {
         LabeledContent("Connection", value: spotify.isConnected ? "Connected" : "Not Connected")
         note(spotify.status)
         HStack {
@@ -442,7 +442,7 @@ struct MinnowSettingsView: View {
           if spotify.isConnected { Button("Disconnect") { spotify.disconnect() } }
         }
         note(
-          "Connect for Liked Songs, repeat-one, and explicit labels. Desktop playback and seeking work without sign-in."
+          "Optional. Spotify works without signing in: playback, seeking, shuffle and repeat-one. Connecting adds Liked Songs and explicit labels, but needs your own Spotify developer app (Premium)."
         )
       }
     }
