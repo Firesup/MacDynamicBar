@@ -3,11 +3,13 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import Observation
 import os
+import ScreenCaptureKit
 import SwiftUI
 
 /// What the lock-screen card sits in front of. Minnow cannot capture the lock
 /// screen, but it knows the content: its own album backdrop while expanded,
-/// otherwise the desktop wallpaper, which the lock screen also displays.
+/// otherwise the desktop wallpaper, which the lock screen also displays,
+/// captured while it is still on screen.
 @MainActor @Observable
 final class LockScreenGlassSource {
   static let shared = LockScreenGlassSource()
@@ -17,31 +19,89 @@ final class LockScreenGlassSource {
   var expanded = false
   private(set) var wallpaper: CGImage?
   private var wallpaperURL: URL?
+  private var screen: NSScreen?
+  private var generation = 0
+  private var poll: Timer?
 
   var current: CGImage? { expanded ? nil : wallpaper }
+  /// No wallpaper could be captured or read: the card paints a cover-based fallback.
+  var missing: Bool { !expanded && wallpaper == nil }
 
+  /// Called on every card placement; loads once per wallpaper, then a minute
+  /// poll follows rotating wallpapers (their URL changes on each rotation).
   func loadWallpaper(for screen: NSScreen) {
-    guard let url = NSWorkspace.shared.desktopImageURL(for: screen), url != wallpaperURL else { return }
-    wallpaperURL = url
-    Task.detached(priority: .utility) {
-      // Keep the decoded copy small: the card only shows a refracted crop of it.
-      guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-        let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-          kCGImageSourceCreateThumbnailFromImageAlways: true,
-          kCGImageSourceThumbnailMaxPixelSize: 2560,
-          kCGImageSourceCreateThumbnailWithTransform: true,
-        ] as CFDictionary)
-      else {
-        // macOS keeps showing a wallpaper whose file was moved or deleted; the
-        // card then falls back to plain system glass.
-        Logger(subsystem: "com.minnow.MacDynamicBar", category: "LockScreen")
-          .error("wallpaper unreadable for glass lens: \(url.lastPathComponent, privacy: .public)")
-        return
-      }
-      await MainActor.run { [weak self] in
-        if self?.wallpaperURL == url { self?.wallpaper = image }
+    self.screen = screen
+    if poll == nil {
+      poll = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
+        MainActor.assumeIsolated { LockScreenGlassSource.shared.refreshIfChanged() }
       }
     }
+    refreshIfChanged()
+  }
+
+  private func refreshIfChanged() {
+    guard let screen, NSWorkspace.shared.desktopImageURL(for: screen) != wallpaperURL || wallpaper == nil
+    else { return }
+    refresh()
+  }
+
+  /// Recaptures now: on lock, since dynamic and rotating wallpapers can change
+  /// what is shown without changing the file.
+  func refresh() {
+    guard let screen else { return }
+    let url = NSWorkspace.shared.desktopImageURL(for: screen)
+    let display = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+    wallpaperURL = url
+    generation += 1
+    let generation = generation
+    Task.detached(priority: .utility) {
+      // The captured picture is exactly what is displayed, whatever its format or
+      // whether its file still exists; the file is the fallback without permission.
+      var image: CGImage? = nil
+      if let display { image = await Self.capture(display: display) }
+      if image == nil, let url { image = Self.decode(url) }
+      if image == nil {
+        Logger(subsystem: "com.minnow.MacDynamicBar", category: "LockScreen")
+          .error("wallpaper unavailable for glass: \(url?.lastPathComponent ?? "no url", privacy: .public)")
+      }
+      await MainActor.run { [weak self] in
+        // A failed attempt keeps the last good picture rather than blanking the card.
+        guard let self, self.generation == generation, let image else { return }
+        self.wallpaper = image
+      }
+    }
+  }
+
+  nonisolated private static func decode(_ url: URL) -> CGImage? {
+    // Keep the decoded copy small: the card only shows a refracted crop of it.
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+    return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceThumbnailMaxPixelSize: 2560,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+    ] as CFDictionary)
+  }
+
+  /// Captures only the desktop-picture windows of a display, never app windows.
+  /// Uses the Screen Recording access Minnow already asks for audio levels;
+  /// never prompts for it.
+  nonisolated private static func capture(display id: CGDirectDisplayID) async -> CGImage? {
+    guard CGPreflightScreenCaptureAccess(),
+      let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false),
+      let display = content.displays.first(where: { $0.displayID == id })
+    else { return nil }
+    let desktopLevel = Int(CGWindowLevelForKey(.desktopWindow))
+    let walls = content.windows.filter {
+      $0.windowLayer == desktopLevel && $0.frame.intersects(display.frame)
+    }
+    guard !walls.isEmpty else { return nil }
+    let config = SCStreamConfiguration()
+    let scale = min(2, 2560 / Double(max(1, display.width)))
+    config.width = Int(Double(display.width) * scale)
+    config.height = Int(Double(display.height) * scale)
+    config.showsCursor = false
+    return try? await SCScreenshotManager.captureImage(
+      contentFilter: SCContentFilter(display: display, including: walls), configuration: config)
   }
 }
 
@@ -99,7 +159,7 @@ struct LockScreenScreenFrameReader: NSViewRepresentable {
   }
 }
 
-/// Clear glass as a thick lens: the scene behind the card, magnified and sharp,
+/// Clear glass as a thick lens: the scene behind the card, frosted and saturated,
 /// bent strongly along a bevel at the card's edges, as in the reference.
 struct LockScreenRippleGlass: View {
   var cornerRadius: CGFloat = 26
@@ -114,8 +174,8 @@ struct LockScreenRippleGlass: View {
           Image(decorative: refracted.image, scale: placement?.scale ?? 2)
             .resizable()
             .frame(width: geometry.size.width, height: geometry.size.height)
-          // Dims the refracted scene enough for white text, as in the reference.
-          Color.black.opacity(0.06)
+          // A faint milky veil, as on frosted glass.
+          Color.white.opacity(0.07)
         }
       }
       .task(id: renderKey(size: geometry.size)) { await render(size: geometry.size) }
@@ -228,7 +288,7 @@ enum LockScreenRippleField {
     // Screen-relative, bottom-left origin, matching Core Image.
     let local = card.offsetBy(dx: -screen.minX, dy: -screen.minY)
     // Magnify about the card's centre, like looking through a thick lens.
-    let magnification = 1.4
+    let magnification = 1.04
     let toPixels = pixels.width / max(1, local.width) * magnification
     let cropped = filled
       .transformed(by: CGAffineTransform(translationX: -local.midX, y: -local.midY)
@@ -241,11 +301,15 @@ enum LockScreenRippleField {
     let distortion = CIFilter.displacementDistortion()
     distortion.inputImage = cropped.clampedToExtent()
     distortion.displacementImage = map
-    distortion.scale = Float(pixels.height * 0.28)
+    distortion.scale = Float(pixels.height * 0.14)
+    // Saturation only: no brightness change, which would crush darks in linear light.
+    let vivid = CIFilter.colorControls()
+    vivid.inputImage = distortion.outputImage
+    vivid.saturation = 1.6
     let soften = CIFilter.gaussianBlur()
-    soften.inputImage = distortion.outputImage
-    // Barely softened: the reference lens stays sharp.
-    soften.radius = 0.6
+    soften.inputImage = vivid.outputImage
+    // Frosted like Canapé/Canopy: the scene reads through as soft colour, edges bent.
+    soften.radius = Float(pixels.height * 0.045)
     // No brightness offset here: Core Image works in linear light, where a small
     // subtraction crushes a dark wallpaper to black. The view dims instead.
     guard let output = soften.outputImage?.cropped(to: extent) else { return nil }

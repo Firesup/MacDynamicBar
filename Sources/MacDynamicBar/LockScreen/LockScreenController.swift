@@ -194,6 +194,7 @@ struct LockSessionSnapshot {
       updateMetadataLock()
       publish()
     } else {
+      LockScreenGlassSource.shared.refresh()
       refresh()
       scheduleRepair()
       recoverLockedMetadataIfNeeded()

@@ -154,6 +154,10 @@ struct LockScreenPlayerView: View {
               }
             }
             if appearance == .clearGlass || appearance == .albumGlass {
+              if LockScreenGlassSource.shared.missing, appearance == .clearGlass {
+                // No wallpaper to refract: frost the cover instead of an empty card.
+                LockScreenRefractedGlass(artwork: player.artwork).opacity(0.55)
+              }
               LockScreenRippleGlass(cornerRadius: 26)
               if appearance == .albumGlass {
                 LockScreenRefractedGlass(artwork: player.artwork).opacity(0.3)
