@@ -25,9 +25,9 @@ enum SourcePreference: String, CaseIterable, Identifiable {
 @MainActor
 final class MinnowSettings: ObservableObject {
   static let shared = MinnowSettings()
-  static let expandedWidthRange = 320.0...720.0
-  // Below ~136pt the Spotify "Playing on" line can crowd the player controls.
-  static let expandedHeightRange = 120.0...280.0
+  static let expandedWidthRange = 320.0...900.0
+  // Below 100pt (IslandConfiguration.usesSingleRow) the player switches to one row.
+  static let expandedHeightRange = 56.0...280.0
   private let defaults: UserDefaults
   @Published var islandEnabled: Bool { didSet { save("islandEnabled", islandEnabled) } }
   @Published var source: SourcePreference {
@@ -74,12 +74,6 @@ final class MinnowSettings: ObservableObject {
   @Published var heartSongColor: Bool { didSet { save("minnowHeartSongColor", heartSongColor) } }
   @Published var collapseAfterScrub: Bool {
     didSet { save("minnowCollapseAfterScrub", collapseAfterScrub) }
-  }
-  @Published var notchWidthOffset: Double {
-    didSet { save("minnowNotchWidthOffset", notchWidthOffset) }
-  }
-  @Published var notchHeightOffset: Double {
-    didSet { save("minnowNotchHeightOffset", notchHeightOffset) }
   }
 
   @Published var airPodsPopups: Bool { didSet { save("minnowAirPodsPopups", airPodsPopups) } }
@@ -153,8 +147,6 @@ final class MinnowSettings: ObservableObject {
     animateArtwork = bool("minnowAnimateArtwork", false)
     heartSongColor = bool("minnowHeartSongColor", false)
     collapseAfterScrub = bool("minnowCollapseAfterScrub", false)
-    notchWidthOffset = number("minnowNotchWidthOffset", 0, -40...120)
-    notchHeightOffset = number("minnowNotchHeightOffset", 0, -8...30)
     islandEnabled = bool("islandEnabled", true)
     source =
       SourcePreference(rawValue: defaults.string(forKey: "mediaSourcePreference") ?? "") ?? .auto
@@ -261,8 +253,6 @@ final class MinnowSettings: ObservableObject {
     animateArtwork = false
     heartSongColor = false
     collapseAfterScrub = false
-    notchWidthOffset = 0
-    notchHeightOffset = 0
   }
 
   private func save(_ key: String, _ value: Any) { defaults.set(value, forKey: key) }

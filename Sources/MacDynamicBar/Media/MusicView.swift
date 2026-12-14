@@ -10,11 +10,43 @@ struct MusicView: View {
   @ObservedObject var settings: MinnowSettings
   @Environment(\.islandTextContrast) private var textContrast
 
+  var singleRow = false
   var onArtworkPress: (() -> Void)? = nil
 
   // MARK: Expanded Player
 
   var body: some View {
+    if singleRow { row } else { stacked }
+  }
+
+  /// Short, wide island: artwork, title and transport on one line; no scrubber.
+  private var row: some View {
+    HStack(spacing: 10) {
+      if settings.artwork { cover }
+      VStack(alignment: .leading, spacing: 1) {
+        Text(player.title).font(.system(size: 13, weight: .semibold))
+          .foregroundStyle(.white).lineLimit(1)
+        artistAndSource.font(.system(size: 11, weight: .semibold))
+          .foregroundStyle(textContrast.secondary).lineLimit(1)
+      }
+      Spacer(minLength: 8)
+      HStack(spacing: 4) {
+        playbackButton("backward.fill", label: "Previous track", size: 17, action: player.previous)
+        playbackButton(
+          player.isPlaying ? "pause.fill" : "play.fill",
+          label: player.isPlaying ? "Pause" : "Play", size: 21, action: player.togglePlayback)
+        playbackButton("forward.fill", label: "Next track", size: 17, action: player.next)
+      }
+      .disabled(!player.canControlPlayback)
+      .opacity(player.canControlPlayback ? 1 : 0.35)
+      OutputPickerButton(outputs: outputs, isPresented: $state.isOutputPickerOpen)
+        .frame(width: 36, height: 40)
+    }
+    .padding(.horizontal, settings.islandShape == .notch ? 30 : 20)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+
+  private var stacked: some View {
     VStack(spacing: 5) {
       HStack(spacing: 10) {
         if settings.artwork {

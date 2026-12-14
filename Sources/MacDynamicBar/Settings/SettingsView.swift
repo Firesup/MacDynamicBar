@@ -577,22 +577,8 @@ struct MinnowSettingsView: View {
             range: MinnowSettings.expandedHeightRange, suffix: "pt",
             onEditingChanged: previewExpandedSize)
           note(
-            "Dragging a size slider opens the island so you can see the result. Click anywhere else to close it."
+            "Dragging a size slider opens the island so you can see the result. Click anywhere else to close it. Below 100 pt, music and live activities fit on a single row."
           )
-        }
-      }
-      SettingsGroup(
-        "Notch Tuning",
-        caption: "Offsets from the size reported by the display. Dimensions use macOS points."
-      ) {
-        SettingsSlider(
-          title: "Notch Width", value: $settings.notchWidthOffset, range: -40...120, suffix: "pt")
-        Divider()
-        SettingsSlider(
-          title: "Notch Height", value: $settings.notchHeightOffset, range: -8...30, suffix: "pt")
-        Button("Reset Tuning") {
-          settings.notchWidthOffset = 0
-          settings.notchHeightOffset = 0
         }
       }
       SettingsGroup("Motion") {

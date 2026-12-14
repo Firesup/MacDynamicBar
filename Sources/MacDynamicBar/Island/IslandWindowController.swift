@@ -31,7 +31,6 @@ final class IslandWindowController {
   private var globalMonitor: Any?
   private var shelfPointerTimer: Timer?
   private var isShown = false
-  private var tuning: [Double] = []
 
   var audioReactiveWavesEnabled: Bool { audio.isEnabled }
 
@@ -116,9 +115,7 @@ final class IslandWindowController {
   }
 
   func applySettings(reposition: Bool = false) {
-    let nextTuning = [settings.notchWidthOffset, settings.notchHeightOffset]
-    let changed = configuration != settings.configuration || tuning != nextTuning
-    tuning = nextTuning
+    let changed = configuration != settings.configuration
     configuration = settings.configuration
     state.configureHover(
       enabled: settings.slightHover || settings.expandOnHover, opensPlayer: settings.expandOnHover)
@@ -159,9 +156,8 @@ final class IslandWindowController {
       notchCenterX = screen.frame.midX
     }
     let layout = IslandLayout(
-      screenFrame: screen.frame, notchWidth: max(80, notchWidth + settings.notchWidthOffset),
-      notchHeight: max(
-        20, (hasNotch ? screen.safeAreaInsets.top : 28) + settings.notchHeightOffset),
+      screenFrame: screen.frame, notchWidth: notchWidth,
+      notchHeight: hasNotch ? screen.safeAreaInsets.top : 28,
       showsMiniPlayer: (player.track != nil && settings.mediaEnabled) || settings.todayEnabled
         || settings.shelfEnabled
         || (settings.showActivities && activities.primary != nil), notchCenterX: notchCenterX,
@@ -285,7 +281,8 @@ final class IslandWindowController {
       return pageLayout.size(for: presentation)
     }
     var size = layout.size(for: .expanded)
-    size.height = min(size.height, layout.headerHeight + 88)
+    // Popups keep their own height so a short custom island never clips them.
+    size.height = layout.headerHeight + 88
     return size
   }
 
