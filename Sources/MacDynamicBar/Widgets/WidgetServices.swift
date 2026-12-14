@@ -15,7 +15,6 @@ import WeatherKit
   var reminders: String {
     today.reminders.snapshot.state.message ?? "\(today.reminders.snapshot.items.count) incomplete reminders"
   }
-  @Published var timerEnd: Date?
   @Published var latitude = ""
   @Published var longitude = ""
   private var weatherTask: Task<Void, Never>?

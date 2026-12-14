@@ -9,12 +9,23 @@ struct IslandActivity: Identifiable, Equatable {
   let compact: String
   let symbol: String
   var isPreview = false
+  var countdownEnd: Date? = nil
 }
 
 @MainActor final class ActivityStore: ObservableObject {
   @Published private(set) var entries: [IslandActivity] = []
   var primary: IslandActivity? { entries.first }
   private var previewTask: Task<Void, Never>?
+  let timer = IslandTimer()
+  private var timerSubscription: AnyCancellable?
+
+  init() {
+    timerSubscription = timer.$phase.removeDuplicates().sink { [weak self] phase in
+      guard let self else { return }
+      self.entries.removeAll { $0.id == IslandTimer.activityID }
+      if let activity = self.timer.activity(for: phase) { self.entries.insert(activity, at: 0) }
+    }
+  }
 
   func preview() {
     previewTask?.cancel()
@@ -31,6 +42,7 @@ struct IslandActivity: Identifiable, Equatable {
   }
   func clear() {
     previewTask?.cancel()
+    timer.cancel()
     entries.removeAll()
   }
 }

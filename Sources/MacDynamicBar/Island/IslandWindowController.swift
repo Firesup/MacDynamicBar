@@ -202,7 +202,7 @@ final class IslandWindowController {
     var largest = layout
     largest.configuration.expandedContentHeight = max(
       settings.contentHeight(for: .music), settings.contentHeight(for: .today),
-      settings.contentHeight(for: .shelf))
+      settings.contentHeight(for: .shelf), settings.contentHeight(for: .timer))
     let expanded = largest.size(for: .expanded)
     let hover = layout.size(for: .hover)
     let canvasSize = CGSize(

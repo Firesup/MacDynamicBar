@@ -12,7 +12,7 @@ enum IslandContentPolicy {
   }
 }
 
-enum IslandPage: String, Equatable { case music, today, shelf }
+enum IslandPage: String, Equatable { case music, today, shelf, timer }
 
 enum IslandPresentation: Equatable {
   case compact, hover, expanded
@@ -32,6 +32,7 @@ final class IslandState: ObservableObject {
     case .music where mediaEnabled: return .music
     case .today where todayEnabled: return .today
     case .shelf where shelfEnabled: return .shelf
+    case .timer: return .timer
     default:
       if todayEnabled { return .today }
       if shelfEnabled { return .shelf }

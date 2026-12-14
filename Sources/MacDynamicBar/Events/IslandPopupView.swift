@@ -8,7 +8,8 @@ struct IslandPopupView: View {
   @Environment(\.islandTextContrast) private var contrast
 
   private var accent: Color {
-    popup.kind == .lowBattery ? .orange : (popup.kind == .notification ? .blue : .green)
+    popup.kind == .lowBattery || popup.kind == .timer
+      ? .orange : (popup.kind == .notification ? .blue : .green)
   }
 
   var body: some View {

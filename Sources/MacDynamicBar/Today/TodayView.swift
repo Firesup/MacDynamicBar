@@ -132,6 +132,7 @@ struct TodayPageSwitch: View {
       page(.music, title: "Music", symbol: "music.note", enabled: settings.mediaEnabled)
       page(.today, title: "Today", symbol: "calendar", enabled: settings.todayEnabled)
       if settings.shelfEnabled { page(.shelf, title: "Shelf", symbol: "tray", enabled: true) }
+      page(.timer, title: "Timer", symbol: "timer", enabled: true)
       Spacer(minLength: 0)
     }.padding(.horizontal, 26).frame(height: 28)
   }

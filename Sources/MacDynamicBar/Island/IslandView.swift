@@ -49,10 +49,13 @@ struct IslandView: View {
               height: min(88, layout.configuration.expandedContentHeight))
         } else {
           VStack(spacing: 0) {
-            if settings.todayEnabled || settings.shelfEnabled {
-              TodayPageSwitch(state: state, settings: settings)
-            }
+            TodayPageSwitch(state: state, settings: settings)
             if state.effectivePage(
+              mediaEnabled: settings.mediaEnabled, todayEnabled: settings.todayEnabled,
+              shelfEnabled: settings.shelfEnabled) == .timer
+            {
+              TimerView(timer: activities.timer)
+            } else if state.effectivePage(
               mediaEnabled: settings.mediaEnabled, todayEnabled: settings.todayEnabled,
               shelfEnabled: settings.shelfEnabled) == .today
             {
@@ -146,7 +149,7 @@ struct IslandView: View {
           } else if settings.showActivities, !player.isPlaying || !settings.mediaEnabled,
             let activity = activities.primary
           {
-            Text(activity.compact).font(.system(size: 10, weight: .semibold)).monospacedDigit()
+            CountdownText(activity).font(.system(size: 10, weight: .semibold)).monospacedDigit()
               .lineLimit(1).foregroundStyle(.white)
           } else if state.isExpanded || popups.active != nil {
             Image(systemName: "chevron.up")

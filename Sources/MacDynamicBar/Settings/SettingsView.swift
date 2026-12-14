@@ -684,10 +684,6 @@ private struct LockWidgetSettings: View {
 
       Toggle("Reminders on Lock Screen", isOn: $settings.lockReminders)
       Text("Connect and select calendars and reminder lists in Today settings. Lock screen visibility remains opt-in.").font(.caption).foregroundStyle(.secondary)
-      HStack {
-        Button("Start 5-minute Timer") { widgets.timerEnd = .now.addingTimeInterval(300) }
-        Button("Stop Timer") { widgets.timerEnd = nil }
-      }
     }
   }
 }

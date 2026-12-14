@@ -197,11 +197,12 @@ final class MinnowSettings: ObservableObject {
 
   func contentHeight(for page: IslandPage) -> CGFloat {
     let music = configuration.expandedContentHeight
-    let tabs: CGFloat = todayEnabled || shelfEnabled ? 28 : 0
+    let tabs: CGFloat = 28  // the Timer tab is always offered
     switch page {
     case .music: return music + tabs
     case .today: return min(360, max(232, music + tabs))
     case .shelf: return max(232, music + tabs)
+    case .timer: return max(150, music + tabs)
     }
   }
 
