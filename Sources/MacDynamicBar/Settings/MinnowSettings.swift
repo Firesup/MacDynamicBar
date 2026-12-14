@@ -25,6 +25,9 @@ enum SourcePreference: String, CaseIterable, Identifiable {
 @MainActor
 final class MinnowSettings: ObservableObject {
   static let shared = MinnowSettings()
+  static let expandedWidthRange = 320.0...720.0
+  // Below ~136pt the Spotify "Playing on" line can crowd the player controls.
+  static let expandedHeightRange = 120.0...280.0
   private let defaults: UserDefaults
   @Published var islandEnabled: Bool { didSet { save("islandEnabled", islandEnabled) } }
   @Published var source: SourcePreference {
@@ -158,8 +161,8 @@ final class MinnowSettings: ObservableObject {
     openSettingsOnLaunch = bool("openSettingsOnLaunch", true)
     automaticSizing = bool("automaticIslandSizing", true)
     compactWing = number("compactWingWidth", 26, 20...60)
-    expandedWidth = number("expandedIslandWidth", 408, 320...600)
-    expandedHeight = number("expandedIslandHeight", 136, 136...280)
+    expandedWidth = number("expandedIslandWidth", 408, MinnowSettings.expandedWidthRange)
+    expandedHeight = number("expandedIslandHeight", 136, MinnowSettings.expandedHeightRange)
     allDisplays = bool("islandOnAllDisplays", false)
     display = defaults.string(forKey: "islandDisplayUUID") ?? "automatic"
     islandShape = IslandShape(rawValue: defaults.string(forKey: "islandShape") ?? "") ?? .notch

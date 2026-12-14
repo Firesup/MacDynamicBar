@@ -235,6 +235,12 @@ final class IslandWindowController {
     panel.orderFrontRegardless()
   }
 
+  /// Pins the island open; the existing outside-click handling closes it.
+  func previewExpanded() {
+    guard isShown, !state.isExpanded else { return }
+    state.toggle()
+  }
+
   func hide() {
     capsule.hide()
     isShown = false

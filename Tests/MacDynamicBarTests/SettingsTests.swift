@@ -129,3 +129,21 @@ import Testing
       source: .spotify, trackID: "", position: 10,
       duration: 100) == nil)
 }
+
+@Test @MainActor func customIslandSizeAllowsShorterAndWiderAndClampsOutliers() throws {
+  let suite = "MinnowIslandSize.\(UUID().uuidString)"
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  defer { defaults.removePersistentDomain(forName: suite) }
+  let settings = MinnowSettings(defaults: defaults)
+  settings.automaticSizing = false
+  settings.expandedWidth = 720
+  settings.expandedHeight = 120
+  let restored = MinnowSettings(defaults: defaults)
+  #expect(restored.configuration.expandedWidth == 720)
+  #expect(restored.configuration.expandedContentHeight == 120)
+  defaults.set(5000.0, forKey: "expandedIslandWidth")
+  defaults.set(10.0, forKey: "expandedIslandHeight")
+  let clamped = MinnowSettings(defaults: defaults)
+  #expect(clamped.expandedWidth == MinnowSettings.expandedWidthRange.upperBound)
+  #expect(clamped.expandedHeight == MinnowSettings.expandedHeightRange.lowerBound)
+}
