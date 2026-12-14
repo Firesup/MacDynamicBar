@@ -91,13 +91,12 @@ struct LockScreenScreenFrameReader: NSViewRepresentable {
   }
 }
 
-/// Clear glass with an irregular rippled surface: the content behind the card is
-/// refracted through a wavy height field, then lit from the upper left.
+/// Clear glass: a softly blurred view of what is behind the card, rippled near
+/// its edges and most strongly at the upper-left corner, as in the reference.
 struct LockScreenRippleGlass: View {
   var cornerRadius: CGFloat = 26
   @State private var placement: (rect: CGRect, screen: CGRect, scale: CGFloat)?
   @State private var refracted: (key: String, image: CGImage)?
-  @State private var shading: (size: CGSize, image: CGImage)?
   private let source = LockScreenGlassSource.shared
 
   var body: some View {
@@ -110,11 +109,6 @@ struct LockScreenRippleGlass: View {
           // Dims the refracted scene enough for white text, as in the reference.
           Color.black.opacity(0.12)
         }
-        if let shading {
-          Image(decorative: shading.image, scale: placement?.scale ?? 2)
-            .resizable()
-            .frame(width: geometry.size.width, height: geometry.size.height)
-        }
       }
       .task(id: renderKey(size: geometry.size)) { await render(size: geometry.size) }
     }
@@ -122,8 +116,8 @@ struct LockScreenRippleGlass: View {
       // Bright upper-left rim fading around the edge, as on thick glass.
       RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         .strokeBorder(LinearGradient(
-          colors: [.white.opacity(0.42), .white.opacity(0.08), .white.opacity(0.22)],
-          startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+          colors: [.white.opacity(0.5), .white.opacity(0.06), .white.opacity(0.18)],
+          startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.5)
     }
     .background {
       LockScreenScreenFrameReader { rect, screen in
@@ -145,13 +139,6 @@ struct LockScreenRippleGlass: View {
     guard size.width > 1, size.height > 1 else { return }
     let scale = placement?.scale ?? 2
     let pixels = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
-    if shading?.size != pixels {
-      let maps = await Task.detached(priority: .utility) {
-        LockScreenRippleField.shared(size: pixels)
-      }.value
-      guard !Task.isCancelled else { return }
-      shading = maps.map { (pixels, $0.shading) }
-    }
     let key = renderKey(size: size)
     guard let placement, let behind = source.current else {
       refracted = nil
@@ -165,81 +152,60 @@ struct LockScreenRippleGlass: View {
   }
 }
 
-/// A deterministic wavy height field, rendered once per card size into a
-/// displacement map (for refraction) and a lighting overlay (for highlights).
+/// A deterministic edge-ripple height field, rendered once per card size into a
+/// displacement map for the refraction.
 enum LockScreenRippleField {
-  struct Maps: @unchecked Sendable {
-    let displacement: CGImage
-    let shading: CGImage
-  }
-
   private static let context = CIContext()
-  nonisolated(unsafe) private static var cache: (CGSize, Maps)?
+  nonisolated(unsafe) private static var cache: (CGSize, CGImage)?
   private static let lock = NSLock()
 
-  nonisolated static func shared(size: CGSize) -> Maps? {
+  nonisolated static func displacement(size: CGSize) -> CGImage? {
     lock.lock()
     defer { lock.unlock() }
     if let cache, cache.0 == size { return cache.1 }
-    guard let maps = make(size: size) else { return nil }
-    cache = (size, maps)
-    return maps
+    guard let map = make(size: size) else { return nil }
+    cache = (size, map)
+    return map
   }
 
-  /// Height in -1...1 at a point in pixels. Fine diagonal crests roughly every
-  /// 26 px (13 pt at 2x), gently warped by slower waves so they meander.
-  nonisolated static func height(_ x: Double, _ y: Double) -> Double {
-    let warp = 0.5 * sin(y / 71 + x / 173) + 0.3 * sin(x / 41 - y / 97)
-    let t = (x * 0.85 + y * 0.52) / 26 + warp
-    return sin(2 * .pi * t) * (0.8 + 0.2 * sin(x / 97 + 1.3))
+  /// Height at a pixel: ripple bands running parallel to the nearest edge, fading
+  /// out within ~35 pt (at 2x) and strongest at the upper-left corner.
+  nonisolated static func height(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> Double {
+    let edge = min(x, y, w - x, h - y)
+    let reach = exp(-max(0, edge) / 70)
+    let corner = 1 - 0.65 * (x / w + y / h) / 2
+    let warp = 0.6 * sin(x / 53 + y / 89)
+    return reach * corner * sin(edge / 7 + warp)
   }
 
-  nonisolated private static func make(size: CGSize) -> Maps? {
+  nonisolated private static func make(size: CGSize) -> CGImage? {
     let width = Int(size.width), height = Int(size.height)
     guard width > 0, height > 0 else { return nil }
-    var displacement = [UInt8](repeating: 0, count: width * height * 4)
-    var shading = [UInt8](repeating: 0, count: width * height * 4)
-    let light = (x: -0.6, y: -0.8)
+    let w = Double(width), h = Double(height)
+    var bytes = [UInt8](repeating: 0, count: width * height * 4)
     for row in 0..<height {
       for column in 0..<width {
         let x = Double(column), y = Double(row)
-        let dx = (Self.height(x + 1, y) - Self.height(x - 1, y)) / 2
-        let dy = (Self.height(x, y + 1) - Self.height(x, y - 1)) / 2
+        let dx = (Self.height(x + 1, y, w, h) - Self.height(x - 1, y, w, h)) / 2
+        let dy = (Self.height(x, y + 1, w, h) - Self.height(x, y - 1, w, h)) / 2
         let index = (row * width + column) * 4
-        displacement[index] = UInt8(max(0, min(255, 127.5 + dx * 400)))
-        displacement[index + 1] = UInt8(max(0, min(255, 127.5 + dy * 400)))
-        displacement[index + 2] = 128
-        displacement[index + 3] = 255
-        // Only facets facing the light almost squarely catch a highlight, which
-        // keeps the highlights to thin lines along each crest.
-        let lit = max(-1, min(1, (dx * light.x + dy * light.y) / 0.24))
-        // Highlights strongest toward the upper left, as in the reference.
-        let falloff = 1 - 0.6 * (x / Double(width) + y / Double(height)) / 2
-        if lit > 0 {
-          let alpha = pow(lit, 5) * 0.24 * falloff
-          let value = UInt8(255 * alpha)
-          shading[index] = value; shading[index + 1] = value; shading[index + 2] = value
-          shading[index + 3] = value
-        } else {
-          shading[index + 3] = UInt8(255 * pow(-lit, 5) * 0.14 * falloff)
-        }
+        bytes[index] = UInt8(max(0, min(255, 127.5 + dx * 400)))
+        bytes[index + 1] = UInt8(max(0, min(255, 127.5 + dy * 400)))
+        bytes[index + 2] = 128
+        bytes[index + 3] = 255
       }
     }
-    func image(_ bytes: [UInt8]) -> CGImage? {
-      guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
-      return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
-                     bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                     bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                     provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
-    }
-    guard let displacementImage = image(displacement), let shadingImage = image(shading) else { return nil }
-    return Maps(displacement: displacementImage, shading: shadingImage)
+    guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
+    return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                   bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                   bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                   provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
   }
 
   /// Crops `behind` (aspect-filled to the screen, as the lock screen shows it)
   /// to the card's rectangle and refracts it through the ripple field.
   nonisolated static func refract(_ behind: CGImage, card: CGRect, screen: CGRect, pixels: CGSize) -> CGImage? {
-    guard let maps = shared(size: pixels) else { return nil }
+    guard let displacement = displacement(size: pixels) else { return nil }
     let source = CIImage(cgImage: behind)
     let fill = max(screen.width / source.extent.width, screen.height / source.extent.height)
     let filled = source.transformed(by: CGAffineTransform(scaleX: fill, y: fill)
@@ -254,7 +220,7 @@ enum LockScreenRippleField {
         .concatenating(CGAffineTransform(scaleX: toPixels, y: toPixels)))
     let extent = CGRect(origin: .zero, size: pixels)
     // Core Image's y axis is flipped relative to the map's rows; flip the map to match.
-    let map = CIImage(cgImage: maps.displacement)
+    let map = CIImage(cgImage: displacement)
       .transformed(by: CGAffineTransform(scaleX: 1, y: -1).translatedBy(x: 0, y: -pixels.height))
     let distortion = CIFilter.displacementDistortion()
     distortion.inputImage = cropped.clampedToExtent()
@@ -262,7 +228,8 @@ enum LockScreenRippleField {
     distortion.scale = Float(pixels.height * 0.07)
     let soften = CIFilter.gaussianBlur()
     soften.inputImage = distortion.outputImage
-    soften.radius = Float(pixels.height / 260)
+    // A contained blur, so the background reads through as frosted glass.
+    soften.radius = Float(pixels.height / 90)
     let tone = CIFilter.colorControls()
     tone.inputImage = soften.outputImage?.cropped(to: extent)
     tone.brightness = -0.05

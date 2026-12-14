@@ -198,20 +198,34 @@ struct LockScreenArtworkBackdrop: View {
   private let artwork: CGImage?
   private let identity: ObjectIdentifier
   private let palette: LockScreenAlbumPalette
+  private let meshColors: [Color]
   @State private var rendered: (identity: ObjectIdentifier, image: CGImage)?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  /// macOS hides the avatar and password field when the lock screen is idle, so
+  /// the backdrop covers everything until a key press or pointer movement.
+  @State private var showsLogin = false
 
   init(artwork: NSImage) {
     identity = ObjectIdentifier(artwork)
     let bitmap = LockScreenArtwork.bestBitmap(artwork)
     self.artwork = bitmap
     palette = bitmap.map(LockScreenAlbumPalette.extract) ?? .fallback
+    if #available(macOS 15, *) {
+      meshColors = bitmap.map(LockScreenCoverMesh.colors) ?? []
+    } else {
+      meshColors = []
+    }
   }
 
   var body: some View {
     GeometryReader { geometry in
       ZStack {
         palette.dark.color
-        if let rendered, rendered.identity == identity {
+        if #available(macOS 15, *), meshColors.count == 12 {
+          TimelineView(.animation(minimumInterval: 1 / 20, paused: reduceMotion)) { context in
+            LockScreenCoverMesh(colors: meshColors, time: context.date.timeIntervalSinceReferenceDate)
+          }
+        } else if let rendered, rendered.identity == identity {
           Image(decorative: rendered.image, scale: 1)
             .resizable()
             .interpolation(.high)
@@ -225,11 +239,18 @@ struct LockScreenArtworkBackdrop: View {
       .mask {
         ZStack {
           Rectangle()
-          Ellipse()
-            .frame(width: geometry.size.width * 0.3, height: geometry.size.height * 0.2)
-            .position(x: geometry.size.width / 2, y: geometry.size.height * 0.885)
-            .blur(radius: 36)
-            .blendMode(.destinationOut)
+          // Tight openings around each native element. loginwindow lays them out
+          // at fixed point sizes from the bottom edge (measured on a 1470 x 956 pt
+          // display): avatar, name/password field (with help button), prompt.
+          let midX = geometry.size.width / 2, bottom = geometry.size.height
+          ZStack {
+            Circle().frame(width: 58, height: 58).position(x: midX, y: bottom - 141)
+            Capsule().frame(width: 214, height: 34).position(x: midX + 8, y: bottom - 91)
+            Capsule().frame(width: 182, height: 22).position(x: midX, y: bottom - 62)
+          }
+          .blur(radius: 8)
+          .opacity(showsLogin ? 1 : 0)
+          .blendMode(.destinationOut)
         }
         .compositingGroup()
       }
@@ -238,7 +259,25 @@ struct LockScreenArtworkBackdrop: View {
     .ignoresSafeArea()
     .accessibilityHidden(true)
     .allowsHitTesting(false)
+    .task {
+      while !Task.isCancelled {
+        // Any HID input in the last 8 s: the native login UI is showing.
+        let idle = CGEventSource.secondsSinceLastEventType(
+          .hidSystemState, eventType: CGEventType(rawValue: ~0)!)
+        if (idle < 8) != showsLogin {
+          withAnimation(.easeInOut(duration: 0.35)) { showsLogin = idle < 8 }
+        }
+        try? await Task.sleep(for: .milliseconds(250))
+      }
+    }
     .task(id: identity) {
+      if #available(macOS 15, *), meshColors.count == 12 {
+        // The card's glass refracts a still of the field behind it.
+        let renderer = ImageRenderer(content: LockScreenCoverMesh(colors: meshColors, time: 0)
+          .frame(width: 320, height: 200))
+        LockScreenGlassSource.shared.backdrop = renderer.cgImage
+        return
+      }
       guard let artwork, rendered?.identity != identity else { return }
       let frame = NSScreen.main?.frame.size ?? CGSize(width: 16, height: 10)
       let aspect = frame.width / max(1, frame.height)
@@ -296,6 +335,69 @@ struct LockScreenClock: View {
     formatter.dateFormat = formatter.dateFormat
       .replacingOccurrences(of: "a", with: "").trimmingCharacters(in: .whitespaces)
     return formatter.string(from: date)
+  }
+}
+
+/// The expanded-artwork field in the style of Apple's Now Playing tint: no
+/// image detail, just the cover's own colours by region on a 4 x 3 mesh, toned
+/// darker for legibility, with interior points drifting slowly.
+@available(macOS 15, *)
+struct LockScreenCoverMesh: View {
+  let colors: [Color]
+  let time: TimeInterval
+
+  var body: some View {
+    MeshGradient(width: 4, height: 3, points: points, colors: colors, smoothsColors: true)
+      // Darkened edges, as in the references.
+      .overlay(RadialGradient(colors: [.clear, .black.opacity(0.35)],
+                              center: .center, startRadius: 200, endRadius: 1100))
+  }
+
+  private var points: [SIMD2<Float>] {
+    (0..<3).flatMap { row in
+      (0..<4).map { column in
+        var x = Double(column) / 3, y = Double(row) / 2
+        if column == 1 || column == 2 { x += 0.06 * sin(time * 0.17 + Double(row) * 1.7 + Double(column)) }
+        if row == 1 { y += 0.08 * sin(time * 0.13 + Double(column) * 2.1) }
+        return SIMD2(Float(x), Float(y))
+      }
+    }
+  }
+
+  /// Average colour of each cell of a 4 x 3 grid over the cover, row-major from
+  /// the top, toned to the dark, moderately saturated range of the references.
+  nonisolated static func colors(_ artwork: CGImage) -> [Color] {
+    let (w, h) = (32, 24)
+    var bytes = [UInt8](repeating: 0, count: w * h * 4)
+    guard let context = CGContext(data: &bytes, width: w, height: h, bitsPerComponent: 8,
+                                  bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return [] }
+    context.interpolationQuality = .high
+    context.draw(artwork, in: CGRect(x: 0, y: 0, width: w, height: h))
+    let cells = (0..<3).flatMap { row in
+      (0..<4).map { column in
+        var sum = (r: 0.0, g: 0.0, b: 0.0)
+        for y in row * 8..<(row + 1) * 8 {
+          for x in column * 8..<(column + 1) * 8 {
+            let i = (y * w + x) * 4
+            sum.r += Double(bytes[i]); sum.g += Double(bytes[i + 1]); sum.b += Double(bytes[i + 2])
+          }
+        }
+        return NSColor(srgbRed: sum.r / 16320, green: sum.g / 16320, blue: sum.b / 16320, alpha: 1)
+      }
+    }
+    // Push each region's brightness away from the cover's mean so the field has
+    // distinct light bands and deep pockets instead of one flat tint.
+    let mean = cells.map(\.brightnessComponent).reduce(0, +) / 12
+    return cells.map { cell in
+      let spread = max(0, min(1, mean + (cell.brightnessComponent - mean) * 1.9))
+      // Brightness into 0.06...0.66 keeps white covers from glaring and black
+      // covers from going flat; greys stay grey because saturation scales.
+      return Color(hue: cell.hueComponent,
+                   saturation: min(1, cell.saturationComponent * 1.25),
+                   brightness: 0.06 + spread * 0.6)
+    }
   }
 }
 

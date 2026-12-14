@@ -174,12 +174,15 @@ struct LockScreenPlayerView: View {
       }
       .clipShape(cardShape)
       .overlay {
-        cardShape.strokeBorder(
-          LinearGradient(
-            colors: [.white.opacity(reduceTransparency ? 0.22 : 0.56), .white.opacity(0.12)],
-            startPoint: .topLeading, endPoint: .bottomTrailing),
-          lineWidth: 1)
-        .allowsHitTesting(false)
+        // The ripple glass draws its own hairline rim.
+        if reduceTransparency || !(appearance == .clearGlass || appearance == .albumGlass) {
+          cardShape.strokeBorder(
+            LinearGradient(
+              colors: [.white.opacity(reduceTransparency ? 0.22 : 0.56), .white.opacity(0.12)],
+              startPoint: .topLeading, endPoint: .bottomTrailing),
+            lineWidth: 1)
+          .allowsHitTesting(false)
+        }
       }
       .preferredColorScheme(.dark)
       .onChange(of: reduceTransparency, initial: true) { _, reduced in
