@@ -12,6 +12,7 @@ struct LockScreenNativeForeground {
   ]
 
   let lowestLevel: Int
+  let backgroundWindow: CGWindowID?
   private let windows: [(owner: String, id: CGWindowID, level: Int)]
   var ids: Set<CGWindowID> { Set(windows.map(\.id)) }
 
@@ -33,7 +34,44 @@ struct LockScreenNativeForeground {
     }
     guard foreground.contains(where: { $0.owner == "loginwindow" }),
       let level = foreground.map(\.level).min() else { return nil }
-    return Self(lowestLevel: level, windows: foreground)
+    // Some systems composite the wallpaper in a full-display loginwindow panel.
+    // Only use it as a lower anchor when a separate higher login panel exists.
+    let login = foreground.filter { $0.owner == "loginwindow" }
+    let lower = login.last
+    let hasUpper = lower.map { base in login.contains { $0.level > base.level + 1 } } ?? false
+    let coversDisplay = windows.contains { row in
+      guard let lower, (row[kCGWindowNumber as String] as? NSNumber)?.uint32Value == lower.id,
+        let bounds = row[kCGWindowBounds as String] as? NSDictionary,
+        let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return false }
+      return rect.insetBy(dx: -1, dy: -1).contains(displayBounds)
+    }
+    let background = hasUpper && coversDisplay ? lower?.id : nil
+    let controls = foreground.filter { $0.id != background }
+    return Self(lowestLevel: controls.map(\.level).min() ?? level,
+                backgroundWindow: background, windows: controls)
+  }
+
+  /// Use one front-to-back snapshot so an off-space window cannot pass verification.
+  func bracketsBackdrop(_ backdrop: Int, card: Int, screen: NSScreen) -> Bool {
+    guard let display = MinnowDisplay.from(screen)?.nativeID,
+      let stack = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID)
+        as? [[String: Any]] else { return false }
+    let orderedIDs = stack.map { ($0[kCGWindowNumber as String] as? NSNumber)?.intValue }
+    guard let index = orderedIDs.firstIndex(of: backdrop) else { return false }
+    let above = Set(orderedIDs.prefix(index).compactMap { $0 })
+    guard above.contains(card), ids.allSatisfy({ above.contains(Int($0)) }) else { return false }
+    if let backgroundWindow {
+      return orderedIDs.dropFirst(index + 1).contains(Int(backgroundWindow))
+    }
+    let bounds = CGDisplayBounds(display)
+    return stack.dropFirst(index + 1).contains { window in
+      guard let owner = window[kCGWindowOwnerName as String] as? String,
+        owner.lowercased().hasPrefix("wallpaper"),
+        let rect = window[kCGWindowBounds as String] as? NSDictionary,
+        let frame = CGRect(dictionaryRepresentation: rect as CFDictionary)
+      else { return false }
+      return frame.intersects(bounds)
+    }
   }
 
   static func windowIDsAbove(_ window: Int) -> Set<CGWindowID>? {
@@ -182,23 +220,146 @@ struct LockScreenArtworkBackdrop: View {
             .clipped()
         }
       }
+      // The backdrop covers loginwindow, so a feathered opening over the
+      // authentication cluster keeps the native avatar, prompt and password visible.
+      .mask {
+        ZStack {
+          Rectangle()
+          Ellipse()
+            .frame(width: geometry.size.width * 0.3, height: geometry.size.height * 0.2)
+            .position(x: geometry.size.width / 2, y: geometry.size.height * 0.885)
+            .blur(radius: 36)
+            .blendMode(.destinationOut)
+        }
+        .compositingGroup()
+      }
+      .overlay { LockScreenClock(size: geometry.size) }
     }
     .ignoresSafeArea()
     .accessibilityHidden(true)
     .allowsHitTesting(false)
     .task(id: identity) {
       guard let artwork, rendered?.identity != identity else { return }
+      let frame = NSScreen.main?.frame.size ?? CGSize(width: 16, height: 10)
+      let aspect = frame.width / max(1, frame.height)
       let image = await Task.detached(priority: .utility) {
-        LockScreenCoverBlur.render(artwork)
+        LockScreenCoverBlur.backdrop(artwork, aspect: aspect)
       }.value
       guard !Task.isCancelled, let image else { return }
       rendered = (identity, image)
+      LockScreenGlassSource.shared.backdrop = image
     }
+  }
+}
+
+/// Stands in for the native clock, which the backdrop covers. Metrics were
+/// measured from a macOS 26 lock-screen capture (1470 x 956 pt display) and
+/// scale with screen height.
+struct LockScreenClock: View {
+  let size: CGSize
+
+  var body: some View {
+    TimelineView(.everyMinute) { context in
+      ZStack {
+        Text(Self.date(context.date))
+          .font(.system(size: size.height * 0.027, weight: .semibold))
+          .foregroundStyle(.white.opacity(0.7))
+          .position(x: size.width / 2, y: size.height * 0.108)
+        // The native time is translucent glass that takes on the colour behind
+        // it; plus-lighter over the blurred cover approximates that tint.
+        Text(Self.time(context.date))
+          .font(.system(size: size.height * 0.142, weight: .semibold, design: .rounded))
+          .foregroundStyle(LinearGradient(
+            colors: [.white.opacity(0.72), .white.opacity(0.52)],
+            startPoint: .top, endPoint: .bottom))
+          .blendMode(.plusLighter)
+          .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+          .position(x: size.width / 2, y: size.height * 0.188)
+      }
+      .frame(width: size.width, height: size.height)
+    }
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
+  }
+
+  /// "Mon Dec 14": the native lock screen's abbreviated form, without commas.
+  static func date(_ date: Date) -> String {
+    let formatter = DateFormatter()
+    formatter.setLocalizedDateFormatFromTemplate("EEEMMMd")
+    return formatter.string(from: date).replacingOccurrences(of: ",", with: "")
+  }
+
+  /// Follows the user's 12/24-hour setting and omits the AM/PM marker, as the native clock does.
+  static func time(_ date: Date) -> String {
+    let formatter = DateFormatter()
+    formatter.setLocalizedDateFormatFromTemplate("jmm")
+    formatter.dateFormat = formatter.dateFormat
+      .replacingOccurrences(of: "a", with: "").trimmingCharacters(in: .whitespaces)
+    return formatter.string(from: date)
   }
 }
 
 enum LockScreenCoverBlur {
   private static let context = CIContext()
+
+  /// Full-screen field in the style of the Music lock screen: copies of the cover
+  /// stretched vertically into broad streaks on each side, heavily blurred, with
+  /// boosted saturation and darkened edges. Rendered small; upscaling stays smooth.
+  nonisolated static func backdrop(_ artwork: CGImage, aspect: CGFloat) -> CGImage? {
+    let height: CGFloat = 160
+    let width = (height * max(0.5, min(aspect, 3))).rounded()
+    let canvas = CGRect(x: 0, y: 0, width: width, height: height)
+    let cover = CIImage(cgImage: artwork)
+    let side = max(cover.extent.width, cover.extent.height)
+    func placed(_ rect: CGRect, flipX: Bool = false, flipY: Bool = false) -> CIImage {
+      var t = CGAffineTransform(translationX: -cover.extent.minX, y: -cover.extent.minY)
+        .concatenating(CGAffineTransform(scaleX: 1 / side, y: 1 / side))
+      if flipX { t = t.concatenating(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 1, ty: 0)) }
+      if flipY { t = t.concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 1)) }
+      t = t.concatenating(CGAffineTransform(scaleX: rect.width, y: rect.height))
+        .concatenating(CGAffineTransform(translationX: rect.minX, y: rect.minY))
+      return cover.transformed(by: t)
+    }
+    func faded(_ image: CIImage, alpha: CGFloat) -> CIImage {
+      image.applyingFilter("CIColorMatrix", parameters: [
+        "inputAVector": CIVector(x: 0, y: 0, z: 0, w: alpha)])
+    }
+    // Three columns of the cover, each stretched vertically so its colours run
+    // as tall streaks; the side copies are mirrored to avoid an obvious repeat.
+    let tall = height * 2.6, drop = -height * 0.8
+    let centre = placed(CGRect(x: width * 0.22, y: drop, width: width * 0.56, height: tall))
+    let left = placed(CGRect(x: -width * 0.1, y: drop, width: width * 0.46, height: tall), flipX: true)
+    let right = placed(CGRect(x: width * 0.64, y: drop, width: width * 0.46, height: tall), flipX: true, flipY: true)
+    let composed = faded(centre, alpha: 0.85)
+      .composited(over: right)
+      .composited(over: left)
+      .cropped(to: canvas)
+    let streak = CIFilter.motionBlur()
+    streak.inputImage = composed.clampedToExtent()
+    streak.angle = .pi / 2
+    streak.radius = Float(height * 0.3)
+    let blur = CIFilter.gaussianBlur()
+    blur.inputImage = streak.outputImage
+    blur.radius = Float(height * 0.05)
+    guard let blurred = blur.outputImage?.cropped(to: canvas) else { return nil }
+    // Lift blacks toward the cover's average colour: the references never go to
+    // pure black, their shadows are deep navy or maroon.
+    let average = composed.applyingFilter("CIAreaAverage", parameters: [
+      kCIInputExtentKey: CIVector(cgRect: canvas)])
+      .clampedToExtent().cropped(to: canvas)
+    let tinted = faded(average, alpha: 0.3).composited(over: blurred)
+    let color = CIFilter.colorControls()
+    color.inputImage = tinted
+    color.saturation = 0.95
+    color.contrast = 1.12
+    color.brightness = -0.07
+    let vignette = CIFilter.vignette()
+    vignette.inputImage = color.outputImage
+    vignette.intensity = 0.7
+    vignette.radius = 1.4
+    guard let output = vignette.outputImage?.cropped(to: canvas) else { return nil }
+    return context.createCGImage(output, from: canvas)
+  }
 
   nonisolated static func render(_ artwork: CGImage, rippled: Bool = false) -> CGImage? {
     let input = CIImage(cgImage: artwork)

@@ -25,13 +25,18 @@ struct LockScreenPlayerView: View {
     switch appearance {
     case .frosted: return 0.82
     case .glass: return 0.40
-    case .clearGlass: return 0.16
+    case .clearGlass, .albumGlass: return 0.16
     }
   }
 
   var body: some View {
     VStack(spacing: showsArtworkThumbnail ? 8 : 4) {
       HStack(spacing: 13) {
+        if !showsArtworkThumbnail && settings.audioReactive {
+          PlaybackIndicator(isPlaying: player.isPlaying, audio: audio, style: .lockScreen)
+            .hidden()
+            .accessibilityHidden(true)
+        }
         if showsArtworkThumbnail {
           if let onExpandArtwork {
             Button(action: onExpandArtwork) { artworkThumbnail.contentShape(Rectangle()) }
@@ -141,16 +146,18 @@ struct LockScreenPlayerView: View {
               } else {
                 cardShape.fill(.regularMaterial).opacity(0.55)
               }
-            case .clearGlass:
+            case .clearGlass, .albumGlass:
               if #available(macOS 26, *) {
                 Color.clear.glassEffect(.clear, in: cardShape).opacity(0.32)
               } else {
                 cardShape.fill(.ultraThinMaterial).opacity(0.32)
               }
             }
-            if appearance == .clearGlass {
-              LockScreenRefractedGlass(artwork: player.artwork).opacity(0.65)
-              LockScreenGlassRipples()
+            if appearance == .clearGlass || appearance == .albumGlass {
+              LockScreenRippleGlass(cornerRadius: 26)
+              if appearance == .albumGlass {
+                LockScreenRefractedGlass(artwork: player.artwork).opacity(0.3)
+              }
             } else {
               // The sheen is painted into the card, even when backdrop sampling is unavailable.
               cardShape.fill(
@@ -214,30 +221,3 @@ struct LockScreenPlayerView: View {
 }
 
 
-/// Static surface highlights stay behind the sharp player content.
-private struct LockScreenGlassRipples: View {
-  var body: some View {
-    Canvas { context, size in
-      for index in 0..<9 {
-        let distance = CGFloat(index) * 9 + CGFloat(index * index) * 0.65
-        var arc = Path()
-        arc.move(to: CGPoint(x: -20, y: distance + 12))
-        arc.addCurve(
-          to: CGPoint(x: size.width * 0.85, y: -18 + distance * 0.20),
-          control1: CGPoint(x: size.width * 0.18, y: distance - 24),
-          control2: CGPoint(x: size.width * 0.42, y: distance + 30))
-        var shadow = context
-        shadow.translateBy(x: 0, y: 1.5)
-        shadow.addFilter(.blur(radius: 1.2))
-        shadow.stroke(arc, with: .color(.black.opacity(0.09)), lineWidth: 2)
-        context.stroke(arc, with: .color(.white.opacity(0.075)), lineWidth: 0.8)
-      }
-    }
-    .mask {
-      LinearGradient(colors: [.white, .white.opacity(0.35), .clear],
-        startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-    .accessibilityHidden(true)
-    .allowsHitTesting(false)
-  }
-}

@@ -162,6 +162,8 @@ final class IslandWindowController {
       screenFrame: screen.frame, notchWidth: max(80, notchWidth + settings.notchWidthOffset),
       notchHeight: max(
         20, (hasNotch ? screen.safeAreaInsets.top : 28) + settings.notchHeightOffset),
+      physicalCameraSize: hasNotch && screen.auxiliaryTopLeftArea != nil && screen.auxiliaryTopRightArea != nil
+        ? CGSize(width: notchWidth, height: screen.safeAreaInsets.top) : .zero,
       showsMiniPlayer: (player.track != nil && settings.mediaEnabled) || settings.todayEnabled
         || settings.shelfEnabled
         || (settings.showActivities && activities.primary != nil), notchCenterX: notchCenterX,

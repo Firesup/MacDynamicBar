@@ -556,6 +556,8 @@ struct MinnowSettingsView: View {
             "Native Liquid Glass on macOS 26 and later; blurred material on earlier versions. Controls remain opaque."
           )
         }
+        Toggle("Album Colour Glass", isOn: $settings.notchAlbumGlass)
+          .toggleStyle(.switch)
         if settings.appearanceLayout == .standard {
           Divider()
           Toggle("Background Blur", isOn: $settings.backgroundBlur).disabled(settings.glass)

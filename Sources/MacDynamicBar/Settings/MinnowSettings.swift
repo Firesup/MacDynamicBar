@@ -23,13 +23,14 @@ enum SourcePreference: String, CaseIterable, Identifiable {
 }
 
 enum LockScreenCardAppearance: String, CaseIterable {
-  case frosted, glass, clearGlass
+  case frosted, glass, clearGlass, albumGlass
 
   var title: String {
     switch self {
     case .frosted: "Frosted"
     case .glass: "Glass"
     case .clearGlass: "Clear Glass"
+    case .albumGlass: "Album Glass"
     }
   }
 }
@@ -56,6 +57,9 @@ final class MinnowSettings: ObservableObject {
     didSet { save("islandAppearanceLayout", appearanceLayout.rawValue) }
   }
   @Published var glass: Bool { didSet { save("islandGlassAppearance", glass) } }
+  @Published var notchAlbumGlass: Bool {
+    didSet { save("minnowNotchAlbumGlass", notchAlbumGlass) }
+  }
   @Published var gradientVisibility: Double {
     didSet { save("minnowGradientVisibility", gradientVisibility) }
   }
@@ -186,6 +190,7 @@ final class MinnowSettings: ObservableObject {
       ?? .standard
     glass = bool("islandGlassAppearance", false)
     opacity = number("islandBackgroundOpacity", 1, 0.35...1)
+    notchAlbumGlass = bool("minnowNotchAlbumGlass", false)
     gradientVisibility = number("minnowGradientVisibility", 0.45, 0...0.85)
     slightHover = bool("minnowSlightHover", true)
     expandOnHover = bool("expandIslandOnHover", false)
@@ -254,6 +259,7 @@ final class MinnowSettings: ObservableObject {
     glass = false
     opacity = 1
     appearanceLayout = .standard
+    notchAlbumGlass = false
     gradientVisibility = 0.45
     islandShape = .notch
     slightHover = true

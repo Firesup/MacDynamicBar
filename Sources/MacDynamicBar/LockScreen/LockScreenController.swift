@@ -93,8 +93,16 @@ struct LockSessionSnapshot {
   private var backdropPresenter: SkyLightLockScreenPresenter?
   private var backdropPlacementDeadline: Date?
   #if DEBUG
-  private let probeLevel = ProcessInfo.processInfo.environment["MINNOW_BACKDROP_PROBE_LEVEL"]
-    .flatMap(Int32.init).flatMap { [100, 200, 300, 350, 399].contains($0) ? $0 : nil }
+  /// MINNOW_BACKDROP_PROBE_LEVEL=<level> pins one level; =sweep advances one
+  /// level per artwork expansion so a single lock session tests them all.
+  private static let probeLevels: [Int32] = [100, 200, 300, 350, 399]
+  private let probeSetting = ProcessInfo.processInfo.environment["MINNOW_BACKDROP_PROBE_LEVEL"]
+  private var probeIndex = 0
+  private var probeLevel: Int32? {
+    guard let probeSetting else { return nil }
+    if probeSetting == "sweep" { return Self.probeLevels[probeIndex % Self.probeLevels.count] }
+    return Int32(probeSetting).flatMap { Self.probeLevels.contains($0) ? $0 : nil }
+  }
   private var probeDismissal: Task<Void, Never>?
   #endif
   private var placed = false
@@ -386,7 +394,7 @@ struct LockSessionSnapshot {
     backdrop.isReleasedWhenClosed = false
     backdrop.canBecomeVisibleWithoutLogin = true
     backdrop.level = .init(rawValue: card.level.rawValue - 1)
-    backdrop.collectionBehavior = card.collectionBehavior
+    backdrop.collectionBehavior = [.stationary, .ignoresCycle]
     backdrop.isMovable = false
     backdrop.ignoresMouseEvents = true
     backdrop.alphaValue = 0
@@ -401,11 +409,19 @@ struct LockSessionSnapshot {
     hosting.autoresizingMask = [.width, .height]
     backdrop.contentView = hosting
     #if DEBUG
-    if probeLevel != nil {
-      let marker = NSHostingView(rootView: Color(nsColor: .magenta))
+    if let probeLevel {
+      // A full-width band across the clock: clock digits drawn over the band
+      // means the backdrop sits between the wallpaper and native UI.
+      let marker = NSHostingView(rootView: ZStack(alignment: .leading) {
+        Color(nsColor: .magenta)
+        Text("PROBE \(probeLevel)")
+          .font(.system(size: 34, weight: .heavy, design: .monospaced))
+          .foregroundStyle(.black)
+          .padding(.leading, 40)
+      })
       backdrop.contentView = marker
-      backdrop.setFrame(CGRect(x: screen.midX - 32, y: screen.midY - 20,
-                               width: 64, height: 40), display: false)
+      backdrop.setFrame(CGRect(x: screen.minX, y: screen.maxY - 300,
+                               width: screen.width, height: 260), display: false)
     } else {
       backdrop.setFrame(screen, display: false)
     }
@@ -431,40 +447,59 @@ struct LockSessionSnapshot {
       backdrop.level = level
     }
     do {
-      // A separate screen-lock-level space lets native foreground window levels
-      // participate in ordering. The card's level-400 space overrides those levels.
+      // The probe sweep (Dec 13 2026) showed the upper loginwindow draws the
+      // wallpaper, clock and login as one opaque surface, so nothing can sit
+      // between them. The backdrop instead covers loginwindow at level 350,
+      // below the card's level-400 space, and redraws the clock itself.
       if backdropPresenter == nil {
         #if DEBUG
-        let level = probeLevel ?? 300
+        let level = probeLevel ?? 350
         #else
-        let level: Int32 = 300
+        let level: Int32 = 350
         #endif
         backdropPresenter = try SkyLightLockScreenPresenter.load(absoluteLevel: level)
       }
       #if DEBUG
-      if probeLevel != nil {
+      if let probeLevel {
         try backdropPresenter?.place(window: backdrop.windowNumber) {
           backdrop.orderFrontRegardless()
           backdrop.displayIfNeeded()
         }
-      } else {
-        try adoptBackdrop(backdrop, native: native)
+        // Reveal regardless of the ordering check: the eye is the test here.
+        let above = LockScreenNativeForeground.windowIDsAbove(backdrop.windowNumber)
+        let bracketed = native.bracketsBackdrop(backdrop.windowNumber, card: card.windowNumber, screen: screen)
+        logArtworkOrdering(result: "probe level=\(probeLevel) bracketed=\(bracketed)", native: native, above: above)
+        backdrop.alphaValue = 1
+        backdropPlacementDeadline = nil
+        if probeDismissal == nil {
+          probeDismissal = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(6)) } catch { return }
+            self?.closeArtworkBackdrop()
+          }
+        }
+        return
       }
-      #else
-      try adoptBackdrop(backdrop, native: native)
       #endif
+      try backdropPresenter?.place(window: backdrop.windowNumber) {
+        backdrop.orderFrontRegardless()
+        backdrop.displayIfNeeded()
+      }
       guard allowsArtworkInteraction else {
         closeArtworkBackdrop()
         return
       }
       let above = LockScreenNativeForeground.windowIDsAbove(backdrop.windowNumber)
-      guard let above, native.ids.isSubset(of: above) else {
+      guard let above, above.contains(CGWindowID(card.windowNumber)),
+        native.ids.isDisjoint(with: above) else {
         postponeArtworkBackdrop(reason: "native window order could not be verified",
                                 native: native, above: above)
         return
       }
       if backdropPlacementDeadline != nil {
         logArtworkOrdering(result: "verified", native: native, above: above)
+        #if DEBUG
+        logTopStripWindows(screen: screen)
+        #endif
       }
       #if DEBUG
       if let probeLevel, probeDismissal == nil {
@@ -486,14 +521,6 @@ struct LockSessionSnapshot {
     }
   }
 
-  private func adoptBackdrop(_ backdrop: LockMediaPanel, native: LockScreenNativeForeground) throws {
-    guard let nativeWindow = native.ids.sorted().first else { return }
-    try backdropPresenter?.placeBelowNative(window: backdrop.windowNumber, native: nativeWindow) {
-      backdrop.orderFrontRegardless()
-      backdrop.displayIfNeeded()
-    }
-  }
-
   private func postponeArtworkBackdrop(
     reason: String, native: LockScreenNativeForeground? = nil, above: Set<CGWindowID>? = nil
   ) {
@@ -503,6 +530,28 @@ struct LockSessionSnapshot {
     logger.info("artwork backdrop skipped: \(reason, privacy: .public)")
     closeArtworkBackdrop()
   }
+
+  #if DEBUG
+  /// Records every window touching the menu-bar strip, to confirm whether the
+  /// lock-screen status items are a separate window or part of loginwindow.
+  private func logTopStripWindows(screen: NSScreen) {
+    guard let display = MinnowDisplay.from(screen)?.nativeID,
+      let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID)
+        as? [[String: Any]] else { return }
+    let bounds = CGDisplayBounds(display)
+    let strip = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: 30)
+    let rows = windows.enumerated().compactMap { index, window -> String? in
+      guard let raw = window[kCGWindowBounds as String] as? NSDictionary,
+        let frame = CGRect(dictionaryRepresentation: raw as CFDictionary),
+        frame.intersects(strip) else { return nil }
+      let owner = window[kCGWindowOwnerName as String] as? String ?? "?"
+      let id = (window[kCGWindowNumber as String] as? NSNumber)?.intValue ?? 0
+      let level = (window[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
+      return "\(index):\(owner)#\(id):L\(level):\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width))x\(Int(frame.height))"
+    }
+    logger.info("top strip windows: \(rows.joined(separator: " | "), privacy: .public)")
+  }
+  #endif
 
   private func logArtworkOrdering(
     result: String, native: LockScreenNativeForeground?, above: Set<CGWindowID>? = nil
@@ -525,6 +574,7 @@ struct LockSessionSnapshot {
     probeDismissal = nil
     #endif
     backdropPlacementDeadline = nil
+    LockScreenGlassSource.shared.backdrop = nil
     guard let backdrop = artworkBackdrop else {
       do { try backdropPresenter?.hide(window: nil) } catch {
         logger.error("artwork space cleanup: \(String(describing: error), privacy: .public)")
@@ -539,6 +589,13 @@ struct LockSessionSnapshot {
     }
     backdrop.close()
     artworkBackdrop = nil
+    #if DEBUG
+    // Sweep mode: rebuild the space at the next level on the next expansion.
+    if probeSetting == "sweep" {
+      backdropPresenter = nil
+      probeIndex += 1
+    }
+    #endif
   }
 
   private var allowsPlaybackControls: Bool {
