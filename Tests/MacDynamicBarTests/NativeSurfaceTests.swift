@@ -13,7 +13,7 @@ import Testing
   let layout = IslandLayout(
     screenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900), notchWidth: 180, notchHeight: 38)
   #expect(layout.size(for: .compact).width - 16 >= 180)
-  #expect(layout.size(for: .expanded).height == 158)
+  #expect(layout.size(for: .expanded).height == 163)
   #expect(layout.size(for: .expanded).width == 408)
 }
 

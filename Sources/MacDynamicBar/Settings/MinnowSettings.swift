@@ -154,7 +154,7 @@ final class MinnowSettings: ObservableObject {
     automaticSizing = bool("automaticIslandSizing", true)
     compactWing = number("compactWingWidth", 26, 20...60)
     expandedWidth = number("expandedIslandWidth", 408, MinnowSettings.expandedWidthRange)
-    expandedHeight = number("expandedIslandHeight", 120, MinnowSettings.expandedHeightRange)
+    expandedHeight = number("expandedIslandHeight", 125, MinnowSettings.expandedHeightRange)
     allDisplays = bool("islandOnAllDisplays", false)
     display = defaults.string(forKey: "islandDisplayUUID") ?? "automatic"
     islandShape = IslandShape(rawValue: defaults.string(forKey: "islandShape") ?? "") ?? .notch
@@ -225,7 +225,7 @@ final class MinnowSettings: ObservableObject {
     automaticSizing = true
     compactWing = 26
     expandedWidth = 408
-    expandedHeight = 120
+    expandedHeight = 125
     allDisplays = false
     display = "automatic"
     glass = false

@@ -151,5 +151,5 @@ import Testing
   #expect(restored.opacity == 0.8)
   #expect(restored.gradientVisibility == 0.7)
   #expect(restored.configuration.expandedWidth == 408)
-  #expect(restored.configuration.expandedContentHeight == 120)
+  #expect(restored.configuration.expandedContentHeight == 125)
 }
