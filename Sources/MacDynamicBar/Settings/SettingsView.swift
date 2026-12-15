@@ -506,26 +506,24 @@ struct MinnowSettingsView: View {
           SettingsSlider(
             title: "Compact Side Width", value: $settings.compactWing, range: 20...60, suffix: "pt")
           SettingsSlider(
-            title: "Expanded Width", value: $settings.expandedWidth, range: 320...600, suffix: "pt")
+            title: "Expanded Width", value: $settings.expandedWidth,
+            range: MinnowSettings.expandedWidthRange, suffix: "pt",
+            onEditingChanged: previewExpandedSize)
           SettingsSlider(
-            title: "Expanded Height", value: $settings.expandedHeight, range: 154...280,
-            suffix: "pt")
-        }
-      }
-      SettingsGroup("Notch Tuning") {
-        SettingsSlider(
-          title: "Notch Width", value: $settings.notchWidthOffset, range: -40...120, suffix: "pt")
-        Divider()
-        SettingsSlider(
-          title: "Notch Height", value: $settings.notchHeightOffset, range: -8...30, suffix: "pt")
-        Button("Reset Tuning") {
-          settings.notchWidthOffset = 0
-          settings.notchHeightOffset = 0
+            title: "Expanded Height", value: $settings.expandedHeight,
+            range: MinnowSettings.expandedHeightRange, suffix: "pt",
+            onEditingChanged: previewExpandedSize)
+          note(
+            "Dragging a size slider opens the island so you can see the result. Click anywhere else to close it. Below 100 pt, music and live activities fit on a single row."
+          )
         }
       }
     }
   }
 
+  private func previewExpandedSize(_ editing: Bool) {
+    if editing { coordinator.previewExpandedSize() }
+  }
   private var displaySelection: Binding<String> {
     Binding(
       get: { settings.allDisplays ? "all" : settings.display },
@@ -574,6 +572,7 @@ struct SettingsSlider: View {
   let range: ClosedRange<Double>
   let suffix: String
   var multiplier = 1.0
+  var onEditingChanged: (Bool) -> Void = { _ in }
   var body: some View {
     VStack(alignment: .leading, spacing: 7) {
       HStack {
@@ -582,7 +581,7 @@ struct SettingsSlider: View {
         Text("\(Int((value * multiplier).rounded())) \(suffix)")
           .monospacedDigit().foregroundStyle(.secondary)
       }
-      Slider(value: $value, in: range)
+      Slider(value: $value, in: range, onEditingChanged: onEditingChanged)
         .accessibilityLabel(title)
     }.padding(.vertical, 3)
   }

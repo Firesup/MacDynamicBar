@@ -47,7 +47,7 @@ struct IslandView: View {
           IslandPopupView(popup: popup, dismiss: popups.dismiss)
             .frame(
               width: layout.size(for: .expanded).width,
-              height: min(88, layout.configuration.expandedContentHeight))
+              height: 88)
         } else {
           VStack(spacing: 0) {
             TodayPageSwitch(state: state, settings: settings)
@@ -70,12 +70,14 @@ struct IslandView: View {
             } else if settings.showActivities, !player.isPlaying || !settings.mediaEnabled,
               let activity = activities.primary
             {
-              ActivityDetailView(activity: activity)
+              ActivityDetailView(
+                activity: activity, singleRow: layout.configuration.usesSingleRow)
             } else if settings.mediaEnabled {
               MusicView(
                 state: state, player: player, audio: audio, accessories: accessories,
-                outputs: outputs, settings: settings)
-              Spacer(minLength: 0)
+                outputs: outputs, settings: settings,
+                singleRow: layout.configuration.usesSingleRow)
+              if !layout.configuration.usesSingleRow { Spacer(minLength: 0) }
             }
           }
           .frame(

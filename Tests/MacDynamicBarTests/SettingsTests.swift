@@ -60,7 +60,6 @@ import Testing
   settings.showMenuBar = false
   settings.hideFullscreen = true
   settings.heartSongColor = true
-  settings.notchWidthOffset = 14
   settings.showLeftButton = false
   let restored = MinnowSettings(defaults: defaults)
   #expect(!restored.islandEnabled)
@@ -72,7 +71,6 @@ import Testing
   #expect(!restored.showMenuBar)
   #expect(restored.hideFullscreen)
   #expect(restored.heartSongColor)
-  #expect(restored.notchWidthOffset == 14)
   #expect(!restored.showLeftButton)
   restored.automaticSizing = true
   #expect(restored.configuration.expandedWidth == 408)
@@ -82,7 +80,6 @@ import Testing
   #expect(!reset.hideFullscreen)
   #expect(reset.showLeftButton)
   #expect(!reset.heartSongColor)
-  #expect(reset.notchWidthOffset == 0)
 }
 
 @Test @MainActor func fullscreenMatchingDistinguishesMaximizedWindows() {
@@ -128,4 +125,24 @@ import Testing
     DesktopSeek.make(
       source: .spotify, trackID: "", position: 10,
       duration: 100) == nil)
+}
+
+@Test @MainActor func customIslandSizeAllowsShorterAndWiderAndClampsOutliers() throws {
+  let suite = "MinnowIslandSize.\(UUID().uuidString)"
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  defer { defaults.removePersistentDomain(forName: suite) }
+  let settings = MinnowSettings(defaults: defaults)
+  settings.automaticSizing = false
+  #expect(!settings.configuration.usesSingleRow)
+  settings.expandedWidth = 900
+  settings.expandedHeight = 56
+  let restored = MinnowSettings(defaults: defaults)
+  #expect(restored.configuration.expandedWidth == 900)
+  #expect(restored.configuration.expandedContentHeight == 56)
+  #expect(restored.configuration.usesSingleRow)
+  defaults.set(5000.0, forKey: "expandedIslandWidth")
+  defaults.set(10.0, forKey: "expandedIslandHeight")
+  let clamped = MinnowSettings(defaults: defaults)
+  #expect(clamped.expandedWidth == MinnowSettings.expandedWidthRange.upperBound)
+  #expect(clamped.expandedHeight == MinnowSettings.expandedHeightRange.lowerBound)
 }

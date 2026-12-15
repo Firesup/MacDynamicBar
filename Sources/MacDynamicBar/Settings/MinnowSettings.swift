@@ -38,6 +38,9 @@ enum LockScreenCardAppearance: String, CaseIterable {
 @MainActor
 final class MinnowSettings: ObservableObject {
   static let shared = MinnowSettings()
+  static let expandedWidthRange = 320.0...900.0
+  // Below 100pt (IslandConfiguration.usesSingleRow) the player switches to one row.
+  static let expandedHeightRange = 56.0...280.0
   private let defaults: UserDefaults
   @Published var islandEnabled: Bool { didSet { save("islandEnabled", islandEnabled) } }
   @Published var source: SourcePreference {
@@ -87,12 +90,6 @@ final class MinnowSettings: ObservableObject {
   @Published var heartSongColor: Bool { didSet { save("minnowHeartSongColor", heartSongColor) } }
   @Published var collapseAfterScrub: Bool {
     didSet { save("minnowCollapseAfterScrub", collapseAfterScrub) }
-  }
-  @Published var notchWidthOffset: Double {
-    didSet { save("minnowNotchWidthOffset", notchWidthOffset) }
-  }
-  @Published var notchHeightOffset: Double {
-    didSet { save("minnowNotchHeightOffset", notchHeightOffset) }
   }
 
   @Published var airPodsPopups: Bool { didSet { save("minnowAirPodsPopups", airPodsPopups) } }
@@ -173,16 +170,14 @@ final class MinnowSettings: ObservableObject {
     animateArtwork = bool("minnowAnimateArtwork", false)
     heartSongColor = bool("minnowHeartSongColor", false)
     collapseAfterScrub = bool("minnowCollapseAfterScrub", false)
-    notchWidthOffset = number("minnowNotchWidthOffset", 0, -40...120)
-    notchHeightOffset = number("minnowNotchHeightOffset", 0, -8...30)
     islandEnabled = bool("islandEnabled", true)
     source =
       SourcePreference(rawValue: defaults.string(forKey: "mediaSourcePreference") ?? "") ?? .auto
     openSettingsOnLaunch = bool("openSettingsOnLaunch", true)
     automaticSizing = bool("automaticIslandSizing", true)
     compactWing = number("compactWingWidth", 26, 20...60)
-    expandedWidth = number("expandedIslandWidth", 408, 320...600)
-    expandedHeight = number("expandedIslandHeight", 136, 136...280)
+    expandedWidth = number("expandedIslandWidth", 408, MinnowSettings.expandedWidthRange)
+    expandedHeight = number("expandedIslandHeight", 125, MinnowSettings.expandedHeightRange)
     allDisplays = bool("islandOnAllDisplays", false)
     display = defaults.string(forKey: "islandDisplayUUID") ?? "automatic"
     islandShape = IslandShape(rawValue: defaults.string(forKey: "islandShape") ?? "") ?? .notch
@@ -255,7 +250,7 @@ final class MinnowSettings: ObservableObject {
     automaticSizing = true
     compactWing = 26
     expandedWidth = 408
-    expandedHeight = 136
+    expandedHeight = 125
     allDisplays = false
     display = "automatic"
     glass = false
@@ -284,8 +279,6 @@ final class MinnowSettings: ObservableObject {
     animateArtwork = false
     heartSongColor = false
     collapseAfterScrub = false
-    notchWidthOffset = 0
-    notchHeightOffset = 0
   }
 
   private func save(_ key: String, _ value: Any) { defaults.set(value, forKey: key) }

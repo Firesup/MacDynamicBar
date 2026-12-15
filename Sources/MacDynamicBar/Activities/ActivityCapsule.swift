@@ -3,7 +3,23 @@ import SwiftUI
 
 struct ActivityDetailView: View {
   let activity: IslandActivity
+  var singleRow = false
   var body: some View {
+    if singleRow {
+      HStack(spacing: 12) {
+        Image(systemName: activity.symbol).font(.title3).foregroundStyle(.green)
+        VStack(alignment: .leading, spacing: 1) {
+          Text(activity.title).font(.headline).lineLimit(1)
+          Text(activity.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+        Spacer(minLength: 8)
+        Text(activity.compact).font(.title3.monospacedDigit())
+      }.padding(.horizontal, 30).frame(maxHeight: .infinity)
+    } else {
+      stacked
+    }
+  }
+  private var stacked: some View {
     VStack(spacing: 8) {
       Image(systemName: activity.symbol).font(.title2).foregroundStyle(.green)
       Text(activity.title).font(.headline)
