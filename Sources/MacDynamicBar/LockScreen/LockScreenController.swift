@@ -656,6 +656,11 @@ struct LockSessionSnapshot {
     case .previous: session.player.previous()
     case .toggle: togglePlayback(source: source)
     case .next: session.player.next()
+    case .seek(let position):
+      guard let target = session.player.seekTarget else { return }
+      let bounded = DesktopSeek.boundedPosition(position, duration: session.player.duration)
+      logger.info("lock screen seek to \(bounded, format: .fixed(precision: 1))s")
+      Task { await session.player.seek(to: bounded, expected: target) }
     }
   }
 

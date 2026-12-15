@@ -3,6 +3,8 @@ import os
 
 enum LockScreenPlaybackAction {
   case previous, toggle, next
+  /// Jump to a position, in seconds, in the current track.
+  case seek(TimeInterval)
 }
 
 struct LockScreenPlayerView: View {
@@ -21,6 +23,8 @@ struct LockScreenPlayerView: View {
   /// Set in the expanded artwork state when lyrics are enabled.
   var lyricsToggle: (shown: Bool, toggle: () -> Void)? = nil
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  /// Progress fraction while dragging, kept briefly after release until the player catches up.
+  @State private var scrubDraft: Double?
 
   private var backingOpacity: Double {
     if reduceTransparency { return 1 }
@@ -71,7 +75,7 @@ struct LockScreenPlayerView: View {
         }
       }
       TimelineView(.periodic(from: .now, by: 0.5)) { context in
-        let progress = LockScreenGeometry.progress(
+        let progress = scrubDraft ?? LockScreenGeometry.progress(
           position: player.playbackPosition(at: context.date), duration: player.duration)
         let duration = player.duration
         let hasDuration = duration.isFinite && duration > 0
@@ -79,12 +83,7 @@ struct LockScreenPlayerView: View {
         Group {
           if showsArtworkThumbnail {
             VStack(spacing: 4) {
-              GeometryReader { geometry in
-                Capsule().fill(.white.opacity(0.25))
-                  .overlay(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.94)).frame(width: geometry.size.width * progress)
-                  }
-              }.frame(height: 5)
+              scrubBar(progress: progress, thickness: 5)
               HStack {
                 Text(hasDuration ? timeLabel(elapsed) : "–:––")
                 Spacer()
@@ -96,14 +95,7 @@ struct LockScreenPlayerView: View {
           } else {
             HStack(spacing: 6) {
               Text(hasDuration ? timeLabel(elapsed) : "–:––")
-              Capsule().fill(.white.opacity(0.25))
-                .overlay(alignment: .leading) {
-                  GeometryReader { geometry in
-                    Capsule().fill(.white.opacity(0.94))
-                      .frame(width: geometry.size.width * progress)
-                  }
-                }
-                .frame(height: 4)
+              scrubBar(progress: progress, thickness: 4)
               Text(hasDuration ? "−" + timeLabel(duration - elapsed) : "–:––")
             }
             .font(.system(size: 9, weight: .medium).monospacedDigit())
@@ -208,6 +200,20 @@ struct LockScreenPlayerView: View {
       }
   }
 
+  private func scrubBar(progress: Double, thickness: CGFloat) -> some View {
+    LockScreenScrubBar(
+      progress: progress, thickness: thickness, enabled: player.seekTarget != nil,
+      draft: $scrubDraft
+    ) { fraction in
+      perform(.seek(fraction * player.duration))
+      Task { @MainActor in
+        // Hold the released position until the player reports the new one.
+        try? await Task.sleep(for: .milliseconds(1200))
+        if scrubDraft == fraction { scrubDraft = nil }
+      }
+    }
+  }
+
   private var artworkThumbnail: some View {
     Group {
       if let artwork = player.artwork {
@@ -241,4 +247,41 @@ struct LockScreenPlayerView: View {
   }
 }
 
+/// The card's progress bar: drag or click anywhere along it to scrub. It thickens
+/// while held, as on iOS.
+private struct LockScreenScrubBar: View {
+  let progress: Double
+  let thickness: CGFloat
+  let enabled: Bool
+  @Binding var draft: Double?
+  let commit: (Double) -> Void
+  @State private var dragging = false
 
+  var body: some View {
+    GeometryReader { geometry in
+      let width = max(1, geometry.size.width)
+      Capsule().fill(.white.opacity(0.25))
+        .overlay(alignment: .leading) {
+          Capsule().fill(.white.opacity(0.94)).frame(width: width * min(1, max(0, progress)))
+        }
+        .frame(height: dragging ? thickness + 3 : thickness)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .gesture(
+          DragGesture(minimumDistance: 0)
+            .onChanged { value in
+              dragging = true
+              draft = min(1, max(0, value.location.x / width))
+            }
+            .onEnded { value in
+              dragging = false
+              let fraction = min(1, max(0, value.location.x / width))
+              draft = fraction
+              commit(fraction)
+            })
+        .animation(.easeOut(duration: 0.15), value: dragging)
+    }
+    .frame(height: 14)
+    .allowsHitTesting(enabled)
+  }
+}

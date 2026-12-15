@@ -174,7 +174,10 @@ struct LockScreenArtworkScene: View {
     .offset(x: focused ? layout.columnCenter - geometry.size.width / 2 : 0)
     if focused {
       ZStack(alignment: .topTrailing) {
-        LockScreenLyricsView(player: player, lyrics: lyrics, fontSize: 30)
+        LockScreenLyricsView(player: player, lyrics: lyrics, fontSize: 30) { time in
+          guard canInteract() else { return }
+          card.perform(.seek(time))
+        }
           .padding(.trailing, 44)
         Button { setLyrics(false) } label: {
           Image(systemName: "xmark")
@@ -271,6 +274,8 @@ struct LockScreenLyricsView: View {
   @ObservedObject var player: MediaPlayer
   @ObservedObject var lyrics: LyricsStore
   var fontSize: CGFloat = 24
+  /// Tapping a line jumps the song to that line's timestamp.
+  var onSeek: ((TimeInterval) -> Void)? = nil
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
@@ -296,6 +301,8 @@ struct LockScreenLyricsView: View {
                     .blur(radius: reduceMotion ? 0 : min(2.5, Double(distance) * 0.8))
                     .scaleEffect(distance == 0 || reduceMotion ? 1 : 0.96, anchor: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { onSeek?(line.time) }
                     .id(line.id)
                 }
               }
