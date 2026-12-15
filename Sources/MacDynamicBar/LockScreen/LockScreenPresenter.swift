@@ -2,12 +2,11 @@ import AppKit
 import Darwin
 import os
 
-/// Private API boundary. Call sequence/signatures researched in SkyLightWindow (MIT,
-/// Lakr Aream) and Nocta (MIT, aNasiusA). See Support/LockScreenThirdPartyNotices.txt.
-/// A successful placement is not evidence that a human can see or click the panel.
+
 @MainActor
 protocol LockScreenPresenting: AnyObject {
   func place(window: Int, orderWindow: () -> Void) throws
+  func conceal(window: Int) throws
   func hide(window: Int?) throws
 }
 
@@ -32,15 +31,20 @@ final class SkyLightLockScreenPresenter: LockScreenPresenting {
   private let logger = Logger(subsystem: "com.minnow.MacDynamicBar", category: "LockScreen")
   private let functions: Functions
   private let handle: UnsafeMutableRawPointer?
+  private var orderAbove: ((Int32, UInt32, UInt32) -> Int32)?
+  private var joinNative: ((Int32, Int, [UInt32]) throws -> Void)?
+  private let absoluteLevel: Int32
   private var connection: Int32 = 0
   private var space: UInt64 = 0
 
-  init(functions: Functions, handle: UnsafeMutableRawPointer? = nil) {
+  init(functions: Functions, handle: UnsafeMutableRawPointer? = nil, absoluteLevel: Int32 = 400) {
+    self.absoluteLevel = absoluteLevel
     self.functions = functions
     self.handle = handle
   }
 
   static func load(
+    absoluteLevel: Int32 = 400,
     resolveSymbol: (UnsafeMutableRawPointer, String) -> UnsafeMutableRawPointer? = { dlsym($0, $1) }
   ) throws -> SkyLightLockScreenPresenter {
     guard let handle = dlopen(
@@ -116,7 +120,50 @@ final class SkyLightLockScreenPresenter: LockScreenPresenting {
           destroy(cid, sid)
           return contains(copySpaces(cid, 0x7), sid) == false ? 0 : -1
         })
-      return SkyLightLockScreenPresenter(functions: functions, handle: handle)
+      let addToSpaces = try resolve("SLSAddWindowsToSpaces",
+        (@convention(c) (Int32, CFArray, CFArray) -> Int32).self)
+      let presenter = SkyLightLockScreenPresenter(
+        functions: functions, handle: handle, absoluteLevel: absoluteLevel)
+      let getOwner = try resolve("SLSGetWindowOwner",
+        (@convention(c) (Int32, UInt32, UnsafeMutablePointer<Int32>) -> Int32).self)
+      presenter.orderAbove = { connection, window, anchor in
+        orderWindow(connection, window, 1, anchor)
+      }
+      presenter.joinNative = { cid, window, natives in
+        var candidates = Set<UInt64>()
+        // Loginwindow uses unmanaged spaces, omitted by the ordinary 0x7 selector.
+        // Query every native window, since the clock and authentication UI can
+        // occupy different spaces and protected windows may omit membership.
+        for native in natives {
+          var owner: Int32 = 0
+          let ownerResult = getOwner(cid, native, &owner)
+          let connections = ownerResult == 0 && owner != 0 ? [cid, owner] : [cid]
+          for connection in connections {
+            for selector: Int32 in [0x10007, 0x7] {
+              if let spaces = copyWindowSpaces(connection, selector, [native] as CFArray)?
+                .takeRetainedValue() as? [NSNumber] {
+                candidates.formUnion(spaces.map(\.uint64Value))
+              }
+            }
+          }
+        }
+        guard !candidates.isEmpty else {
+          throw LockScreenPresentationError(description: "Native lock space unavailable", retryable: true)
+        }
+        let spaces = candidates.sorted().map { NSNumber(value: $0) } as CFArray
+        let result = addToSpaces(cid, [window] as CFArray, spaces)
+        guard result == 0 else {
+          throw LockScreenPresentationError(description: "Native lock space adoption failed", retryable: true)
+        }
+        // Reassert relative order after adoption, while the window is transparent.
+        if let native = natives.first {
+          let result = orderWindow(cid, UInt32(window), -1, native)
+          guard result == 0 else {
+            throw LockScreenPresentationError(description: "Native relative ordering failed", retryable: true)
+          }
+        }
+      }
+      return presenter
     } catch {
       dlclose(handle)
       throw error
@@ -139,12 +186,28 @@ final class SkyLightLockScreenPresenter: LockScreenPresenting {
         throw LockScreenPresentationError(description: "SkyLight space creation failed")
       }
     }
-    try check(functions.level(connection, space, 400), "set space level")
+    try check(functions.level(connection, space, absoluteLevel), "set space level")
     // The space must be shown before adoption, and AppKit must register/order the
     // window before WindowServer can move it. Repeat the whole sequence on wake.
     functions.show(connection, [space] as CFArray)
     orderWindow()
     try check(functions.add(connection, space, [windowID] as CFArray, 7), "adopt panel")
+  }
+
+  func placeBelowNative(window: Int, natives: [UInt32], background: UInt32?, alreadyPlaced: () -> Bool, orderWindow: () -> Void) throws {
+    connection = functions.connection()
+    guard let joinNative else {
+      throw LockScreenPresentationError(description: "Native space adoption unavailable")
+    }
+    if alreadyPlaced() { return }
+    orderWindow()
+    if alreadyPlaced() { return }
+    if let background, let id = UInt32(exactly: window), let orderAbove {
+      let result = orderAbove(connection, id, background)
+      logger.info("Backdrop relative order above base result=\(result)")
+      if result == 0, alreadyPlaced() { return }
+    }
+    try joinNative(connection, window, natives + (background.map { [$0] } ?? []))
   }
 
   func hide(window: Int? = nil) throws {
@@ -164,6 +227,11 @@ final class SkyLightLockScreenPresenter: LockScreenPresenting {
     } else if let concealResult {
       try check(concealResult, "conceal window")
     }
+  }
+
+  func conceal(window: Int) throws {
+    guard connection != 0, let id = UInt32(exactly: window), id != 0 else { return }
+    try check(functions.conceal(connection, id), "conceal backdrop window")
   }
 
   private func check(_ result: Int32, _ operation: String) throws {

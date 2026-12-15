@@ -37,7 +37,7 @@ struct TodayView: View {
       }.frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 28).padding(.top, 6).padding(.bottom, 18)
     }
-    .font(.system(size: 12, weight: .medium))
+    .font(.system(size: 12, weight: .regular))
     .foregroundStyle(.white)
     .onChange(of: reminders.snapshot.saving) { _, saving in
       state.setCompletingReminder(!saving.isEmpty)
@@ -142,6 +142,7 @@ struct TodayPageSwitch: View {
         shelfEnabled: settings.shelfEnabled)
       == page
     return Button {
+      TransitionTiming.event("notch tab selected page=\(page.rawValue)")
       state.isOutputPickerOpen = false
       state.page = page
     } label: {

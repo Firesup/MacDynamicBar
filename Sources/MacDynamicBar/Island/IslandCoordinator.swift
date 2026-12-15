@@ -28,6 +28,8 @@ final class IslandCoordinator {
   private var hiddenAfterPause = false
   private var previouslyEnabled = true
   private var visibilityTask: Task<Void, Never>?
+  private var visibilityMonitorTask: Task<Void, Never>?
+  private var desktopVisibility = FullscreenVisibility.Snapshot()
 
   init(settings: MinnowSettings) {
     self.settings = settings
@@ -75,6 +77,7 @@ final class IslandCoordinator {
     lockScreen.onPresentationChanged = { [weak self] in self?.reconcileDisplays() }
     lockScreen.start()
     reconcileDisplays()
+    startVisibilityMonitor()
     applyEventSettings()
   }
 
@@ -132,19 +135,25 @@ final class IslandCoordinator {
     let allowed =
       settings.islandEnabled && sessionActive && systemAwake
       && chosenScreens().contains {
-        !(settings.hideFullscreen && FullscreenVisibility.covers($0))
+        guard let id = MinnowDisplay.from($0)?.nativeID else { return false }
+        return !desktopVisibility.hidesIsland(on: id, hideFullscreen: settings.hideFullscreen)
       }
     popups.setAllowed(allowed)
     popups.setBusy(controllers.values.contains { $0.isInteractionBusy })
   }
 
   func reconcileDisplays(reposition: Bool = false) {
+    reconcileDisplays(reposition: reposition, visibility: nil)
+  }
+
+  private func reconcileDisplays(reposition: Bool = false, visibility: FullscreenVisibility.Snapshot?) {
     let timing = TransitionTiming("island state reconciliation")
     defer { timing.end() }
     guard started || popups.active != nil || activities.primary != nil else {
       controllers.values.forEach { $0.hide() }
       return
     }
+    desktopVisibility = visibility ?? FullscreenVisibility.snapshot() ?? desktopVisibility
     updatePopupPolicy()
     let screens = chosenScreens()
     let ids = Set(screens.compactMap { MinnowDisplay.from($0)?.nativeID })
@@ -171,7 +180,7 @@ final class IslandCoordinator {
       }
       guard let controller = controllers[id] else { continue }
       controller.applySettings(reposition: reposition)
-      if visible && !(settings.hideFullscreen && FullscreenVisibility.covers(screen)) {
+      if visible && !desktopVisibility.hidesIsland(on: id, hideFullscreen: settings.hideFullscreen) {
         anyVisible = true
         if !controller.isVisible { controller.show() }
       } else {
@@ -185,10 +194,28 @@ final class IslandCoordinator {
   func refreshVisibility() {
     widgets.today.refresh()
     session.audio.retryAfterPermissionChange()
+    reconcileDisplays()
     visibilityTask?.cancel()
     visibilityTask = Task { @MainActor [weak self] in
       do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
       self?.reconcileDisplays()
+    }
+  }
+
+  private func startVisibilityMonitor() {
+    visibilityMonitorTask?.cancel()
+    visibilityMonitorTask = Task { @MainActor [weak self] in
+      while !Task.isCancelled {
+        do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+        guard let self else { return }
+        guard self.systemAwake, self.sessionActive, self.settings.islandEnabled,
+          let next = FullscreenVisibility.snapshot(), next != self.desktopVisibility
+        else { continue }
+        // Space/app notifications can arrive before animation completes, and
+        // Mission Control and same-app fullscreen changes may send neither.
+        // Reconcile only on a visibility change, without refreshing services.
+        self.reconcileDisplays(visibility: next)
+      }
     }
   }
 
@@ -235,6 +262,7 @@ final class IslandCoordinator {
     popups.clear()
     pauseTask?.cancel()
     visibilityTask?.cancel()
+    visibilityMonitorTask?.cancel()
     subscriptions.removeAll()
     controllers.values.forEach { $0.stop() }
     controllers.removeAll()
@@ -266,14 +294,13 @@ final class IslandCoordinator {
 
   private func playbackChanged() {
     // Visibility rules apply equally to playing and paused tracks.
-    reconcileDisplays()
     if session.player.isPlaying {
       pauseTask?.cancel()
       hiddenAfterPause = false
-      reconcileDisplays()
     } else {
       schedulePauseActions()
     }
+    reconcileDisplays()
   }
 
   private func schedulePauseActions() {

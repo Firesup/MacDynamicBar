@@ -22,6 +22,7 @@ struct IslandView: View {
   @Environment(\.accessibilityReduceMotion)
   private var reduceMotion
 
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @Environment(\.colorSchemeContrast) private var systemContrast
   private var textContrast: IslandTextContrast {
     IslandTextContrast.resolve(
@@ -92,6 +93,22 @@ struct IslandView: View {
       .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: state.isExpanded)
       .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: popups.active?.id)
     }
+    .background {
+      if settings.notchAlbumGlass, settings.mediaEnabled,
+        !reduceTransparency, let artwork = player.artwork {
+        LockScreenRefractedGlass(artwork: artwork)
+          .opacity(settings.appearanceLayout == .softGradient
+            ? 0.65 * (1 - settings.gradientVisibility) : 0.65 * settings.opacity)
+          .mask {
+            Rectangle().overlay(alignment: .top) {
+              Rectangle()
+                .frame(width: layout.physicalCameraSize.width, height: layout.physicalCameraSize.height)
+                .blendMode(.destinationOut)
+            }.compositingGroup()
+          }
+      }
+    }
+    .font(.system(size: 13, weight: .regular, design: .default))
     .environment(\.islandTextContrast, textContrast)
     .environment(\.colorScheme, .dark)
     .onChange(of: state.isExpanded) { _, expanded in

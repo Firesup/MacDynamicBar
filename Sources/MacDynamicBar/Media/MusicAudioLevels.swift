@@ -395,15 +395,25 @@ final class MusicAudioLevels: ObservableObject {
 }
 
 struct PlaybackIndicator: View {
+  enum Style {
+    case notch, lockScreen
+  }
+
   let isPlaying: Bool
   @ObservedObject var audio: MusicAudioLevels
+  var style: Style = .notch
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  private var barColor: Color {
+    if style == .lockScreen { return .white.opacity(isPlaying ? 0.85 : 0.46) }
+    return isPlaying ? .pink : .gray
+  }
 
   var body: some View {
     HStack(alignment: .center, spacing: 1.5) {
       ForEach(0..<5, id: \.self) { index in
         Capsule()
-          .fill(isPlaying ? Color.pink : Color.gray)
+          .fill(barColor)
           .frame(width: 2.5, height: barHeight(index))
       }
     }
@@ -416,6 +426,7 @@ struct PlaybackIndicator: View {
 
   private func barHeight(_ index: Int) -> CGFloat {
     guard isPlaying, !reduceMotion else { return 4 }
+    if style == .lockScreen, !audio.hasAudioSignal { return 4 }
     // Uneven visual weighting creates stronger high/low contrast between
     // neighbours while every bar remains driven by captured audio.
     let emphasis: [CGFloat] = [0.65, 1, 0.80, 1, 0.60]
