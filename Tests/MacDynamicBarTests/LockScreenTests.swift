@@ -405,3 +405,22 @@ func compactLockCardRendersAppearancesWithoutStartingAnotherMediaSession() async
   #expect(screen.contains(panel))
   #expect(LockScreenGeometry.expandedPlayerSize(compact: compact.size, side: 0) == compact.size)
 }
+
+@Test @MainActor func lyricsFocusSlidesColumnLeftAndOpensLyricsArea() {
+  let size = CGSize(width: 1470, height: 560)
+  let compact = CGSize(width: 380, height: 148)
+  let normal = LockScreenController.hitRegion(size: size, compact: compact, side: 400, lyrics: false)
+  let focused = LockScreenController.hitRegion(size: size, compact: compact, side: 400, lyrics: true)
+  let layout = LockScreenGeometry.lyricsLayout(width: size.width, column: 400)
+  // Centred cover in the normal state; moved left with lyrics to its right.
+  // Centred card at the bottom; with lyrics, that spot is the gap between the
+  // moved card and the lyrics column.
+  #expect(normal(CGPoint(x: 600, y: 50)))
+  #expect(!focused(CGPoint(x: 600, y: 50)))
+  #expect(focused(CGPoint(x: layout.columnCenter, y: 50)))
+  #expect(focused(CGPoint(x: layout.columnCenter, y: 400)))
+  #expect(focused(CGPoint(x: 1200, y: 400)))
+  #expect(!normal(CGPoint(x: 1200, y: 400)))
+  #expect(layout.columnCenter - 200 >= 40)
+  #expect(layout.lyricsX + layout.lyricsWidth <= size.width - 48)
+}

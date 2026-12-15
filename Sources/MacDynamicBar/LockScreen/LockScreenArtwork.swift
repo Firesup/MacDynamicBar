@@ -117,7 +117,7 @@ struct LockScreenArtworkScene: View {
   let maximumCoverSide: CGFloat
   let backingScale: CGFloat
   let canInteract: () -> Bool
-  let resize: (CGFloat) -> Void
+  let resize: (CGFloat, Bool) -> Void
   let showBackdrop: (NSImage?) -> Void
   @State private var catalogCover: (lookup: Lookup, image: NSImage)?
   @StateObject private var lyrics = LyricsStore()
@@ -148,19 +148,14 @@ struct LockScreenArtworkScene: View {
     let playerSize = LockScreenGeometry.expandedPlayerSize(compact: compactSize, side: side)
     let backdrop = side > 0 && !reduceTransparency ? (useUpgrade ? upgrade : player.artwork) : nil
 
+    let focused = showsLyrics && side > 0
+    GeometryReader { geometry in
+    let layout = LockScreenGeometry.lyricsLayout(
+      width: geometry.size.width, column: max(side, playerSize.width))
+    ZStack(alignment: .topLeading) {
     VStack(spacing: LockScreenGeometry.artworkSpacing) {
       if side > 0, let cover {
-        ZStack {
-          if showsLyrics {
-            Button { setLyrics(false) } label: {
-              LockScreenLyricsView(player: player, lyrics: lyrics)
-                .frame(width: side, height: side).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Show album artwork")
-            .transition(.opacity.combined(with: .scale(scale: 0.97)))
-          } else {
-        Button { toggle() } label: {
+        Button { focused ? setLyrics(false) : toggle() } label: {
           Image(decorative: cover, scale: backingScale).resizable().interpolation(.high).scaledToFit()
             .frame(width: side, height: side)
             .clipShape(RoundedRectangle(cornerRadius: 14))
@@ -168,16 +163,35 @@ struct LockScreenArtworkScene: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Collapse album artwork")
-        .transition(.opacity.combined(with: .scale(scale: 0.97)))
-          }
-        }
+        .accessibilityLabel(focused ? "Hide lyrics" : "Collapse album artwork")
         .transition(reduceMotion ? .opacity : coverTransition(side: side, cardWidth: playerSize.width))
       }
       playerCard(showThumbnail: side == 0)
         .frame(width: playerSize.width, height: playerSize.height)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+    // The cover and card slide left as one column; they never leave the screen.
+    .offset(x: focused ? layout.columnCenter - geometry.size.width / 2 : 0)
+    if focused {
+      ZStack(alignment: .topTrailing) {
+        LockScreenLyricsView(player: player, lyrics: lyrics, fontSize: 30)
+          .padding(.trailing, 44)
+        Button { setLyrics(false) } label: {
+          Image(systemName: "xmark")
+            .font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+            .frame(width: 30, height: 30)
+            .background(.white.opacity(0.16), in: Circle())
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Close lyrics")
+      }
+      .frame(width: layout.lyricsWidth, height: geometry.size.height)
+      .offset(x: layout.lyricsX)
+      .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(x: 80)))
+    }
+    }
+    }
     .animation(
       reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.5, dampingFraction: 0.86),
       value: side)
@@ -185,8 +199,9 @@ struct LockScreenArtworkScene: View {
                value: showsLyrics)
     .onChange(of: side, initial: true) { _, size in
       if size == 0 { showsLyrics = false }
-      resize(size)
+      resize(size, showsLyrics && size > 0)
     }
+    .onChange(of: showsLyrics) { _, shown in resize(side, shown && side > 0) }
     .task(id: LyricsKey(
       track: player.track, duration: player.duration,
       active: presentation.isExpanded && card.settings.onlineLyrics)) {
@@ -255,9 +270,11 @@ struct LockScreenArtworkScene: View {
 struct LockScreenLyricsView: View {
   @ObservedObject var player: MediaPlayer
   @ObservedObject var lyrics: LyricsStore
+  var fontSize: CGFloat = 24
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
+    GeometryReader { geometry in
     TimelineView(.animation(minimumInterval: 0.25, paused: !player.isPlaying)) { context in
       let index = SyncedLyrics.currentIndex(
         in: lyrics.lines, at: player.playbackPosition(at: context.date))
@@ -274,7 +291,7 @@ struct LockScreenLyricsView: View {
                 ForEach(Array(lyrics.lines.enumerated()), id: \.element.id) { offset, line in
                   let distance = abs(offset - (index ?? -1))
                   Text(line.text.isEmpty ? "♪" : line.text)
-                    .font(.system(size: 24, weight: .bold))
+                    .font(.system(size: fontSize, weight: .bold))
                     .foregroundStyle(.white.opacity(distance == 0 ? 1 : 0.38))
                     .blur(radius: reduceMotion ? 0 : min(2.5, Double(distance) * 0.8))
                     .scaleEffect(distance == 0 || reduceMotion ? 1 : 0.96, anchor: .leading)
@@ -282,7 +299,8 @@ struct LockScreenLyricsView: View {
                     .id(line.id)
                 }
               }
-              .padding(.vertical, 140)
+              // Lets the first and last lines reach the focus point.
+              .padding(.vertical, geometry.size.height * 0.4)
               .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: index)
             }
             .scrollDisabled(true)
@@ -305,6 +323,7 @@ struct LockScreenLyricsView: View {
             startPoint: .top, endPoint: .bottom))
         }
       }
+    }
     }
     .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
     .accessibilityElement(children: .ignore)

@@ -35,6 +35,15 @@ struct LockScreenGeometry {
       x: screen.midX - width / 2, y: compact.minY,
       width: width, height: player.height + artworkSpacing + side)
   }
+  /// Lyrics focus: the cover-and-card column (`column` wide) shifts left and the
+  /// lyrics take the space to its right. X values are from the window's left edge.
+  static func lyricsLayout(width: CGFloat, column: CGFloat)
+    -> (columnCenter: CGFloat, lyricsX: CGFloat, lyricsWidth: CGFloat)
+  {
+    let center = max(40 + column / 2, width * 0.27)
+    let x = center + column / 2 + 64
+    return (center, x, max(0, min(640, width - 48 - x)))
+  }
   static func accepts(_ point: CGPoint, size: CGSize) -> Bool {
     CGRect(origin: .zero, size: size).contains(point)
   }
@@ -241,8 +250,11 @@ struct LockSessionSnapshot {
       // The window is created at its expanded size and never resized: resizing it
       // mid-animation drew the card square for a moment. Hit-testing limits input
       // to the visible card and cover.
-      let fullFrame = LockScreenGeometry.artworkFrame(
+      // Full screen width, so the column can slide left for lyrics.
+      let artwork = LockScreenGeometry.artworkFrame(
         screen: screen.frame, side: LockScreenGeometry.artworkSideLimit(screen: screen.frame))
+      let fullFrame = CGRect(
+        x: screen.frame.minX, y: artwork.minY, width: screen.frame.width, height: artwork.height)
       let created = LockMediaPanel(
         contentRect: fullFrame, styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
         backing: .buffered, defer: false)
@@ -271,9 +283,9 @@ struct LockSessionSnapshot {
         compactSize: frame.size, maximumCoverSide: LockScreenGeometry.artworkSideLimit(screen: screenFrame),
         backingScale: screen.backingScaleFactor,
         canInteract: { [weak self] in self?.allowsArtworkInteraction == true },
-        resize: { [weak self, weak created] side in
+        resize: { [weak self, weak created] side, lyrics in
           guard let self, let created else { return }
-          self.resizeArtworkPanel(created, screen: screenFrame, side: side)
+          self.resizeArtworkPanel(created, screen: screenFrame, side: side, lyrics: lyrics)
         }, showBackdrop: { [weak self, weak created] artwork in
           guard let self, let created, created === self.panel else { return }
           self.updateArtworkBackdrop(artwork, screen: screenFrame, below: created)
@@ -281,7 +293,8 @@ struct LockSessionSnapshot {
       hosting.sizingOptions = []
       hosting.frame = CGRect(origin: .zero, size: fullFrame.size)
       hosting.autoresizingMask = [.width, .height]
-      hosting.acceptsPoint = Self.hitRegion(width: fullFrame.width, compact: frame.size, side: 0)
+      hosting.acceptsPoint = Self.hitRegion(
+        size: fullFrame.size, compact: frame.size, side: 0, lyrics: false)
       created.contentView = hosting
       panel = created
       placementDeadline = .now.addingTimeInterval(2)
@@ -364,21 +377,29 @@ struct LockSessionSnapshot {
       && lifecycle.canPresent && snapshot().permitsPlacement
   }
 
-  private func resizeArtworkPanel(_ panel: LockMediaPanel, screen: CGRect, side: CGFloat) {
+  private func resizeArtworkPanel(
+    _ panel: LockMediaPanel, screen: CGRect, side: CGFloat, lyrics: Bool
+  ) {
     guard panel === self.panel, allowsArtworkInteraction,
       let hosting = panel.contentView as? LockCardHostingView<LockScreenArtworkScene> else { return }
     let compact = LockScreenGeometry.playerFrame(screen: screen)
-    hosting.acceptsPoint = Self.hitRegion(width: panel.frame.width, compact: compact.size, side: side)
+    hosting.acceptsPoint = Self.hitRegion(
+      size: panel.frame.size, compact: compact.size, side: side, lyrics: lyrics)
   }
 
-  /// The card (bottom centre) and, when expanded, the cover above it, in the
-  /// full-size window's bottom-left coordinates.
-  private static func hitRegion(width: CGFloat, compact: CGSize, side: CGFloat) -> (CGPoint) -> Bool {
+  /// The card, the cover above it when expanded, and the lyrics beside them when
+  /// focused, in the full-size window's bottom-left coordinates.
+  static func hitRegion(
+    size: CGSize, compact: CGSize, side: CGFloat, lyrics: Bool
+  ) -> (CGPoint) -> Bool {
     let player = LockScreenGeometry.expandedPlayerSize(compact: compact, side: side)
-    let card = CGRect(x: (width - player.width) / 2, y: 0, width: player.width, height: player.height)
-    let cover = CGRect(x: (width - side) / 2, y: player.height + LockScreenGeometry.artworkSpacing,
+    let layout = LockScreenGeometry.lyricsLayout(width: size.width, column: max(side, player.width))
+    let center = lyrics ? layout.columnCenter : size.width / 2
+    let card = CGRect(x: center - player.width / 2, y: 0, width: player.width, height: player.height)
+    let cover = CGRect(x: center - side / 2, y: player.height + LockScreenGeometry.artworkSpacing,
                        width: side, height: side)
-    return { card.contains($0) || (side > 0 && cover.contains($0)) }
+    let text = CGRect(x: layout.lyricsX, y: 0, width: layout.lyricsWidth, height: size.height)
+    return { card.contains($0) || (side > 0 && cover.contains($0)) || (lyrics && text.contains($0)) }
   }
 
   private func updateArtworkBackdrop(_ artwork: NSImage?, screen: CGRect, below card: LockMediaPanel) {
