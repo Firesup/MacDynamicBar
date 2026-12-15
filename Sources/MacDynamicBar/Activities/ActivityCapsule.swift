@@ -23,7 +23,7 @@ struct ActivityDetailView: View {
     VStack(spacing: 8) {
       Image(systemName: activity.symbol).font(.title2).foregroundStyle(.green)
       Text(activity.title).font(.headline)
-      Text(activity.compact).font(.title3.monospacedDigit())
+      CountdownText(activity).font(.title3.monospacedDigit())
       Text(activity.detail).font(.caption).foregroundStyle(.secondary)
     }.padding(20).frame(minWidth: 200)
   }
@@ -61,7 +61,7 @@ private struct CapsuleContent: View {
     } label: {
       HStack(spacing: 5) {
         Image(systemName: activity.symbol).foregroundStyle(.green)
-        Text(activity.compact).font(.system(size: 10, weight: .semibold)).monospacedDigit()
+        CountdownText(activity).font(.system(size: 10, weight: .semibold)).monospacedDigit()
       }.foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black, in: Capsule()).contentShape(Capsule())
     }.buttonStyle(.plain).help(activity.title + " · " + activity.detail)

@@ -132,14 +132,13 @@ struct TodayPageSwitch: View {
       page(.music, title: "Music", symbol: "music.note", enabled: settings.mediaEnabled)
       page(.today, title: "Today", symbol: "calendar", enabled: settings.todayEnabled)
       if settings.shelfEnabled { page(.shelf, title: "Shelf", symbol: "tray", enabled: true) }
+      if settings.timerEnabled { page(.timer, title: "Timer", symbol: "timer", enabled: true) }
       Spacer(minLength: 0)
     }.padding(.horizontal, 26).frame(height: 28)
   }
   private func page(_ page: IslandPage, title: String, symbol: String, enabled: Bool) -> some View {
     let selected =
-      state.effectivePage(
-        mediaEnabled: settings.mediaEnabled, todayEnabled: settings.todayEnabled,
-        shelfEnabled: settings.shelfEnabled)
+      state.effectivePage(settings)
       == page
     return Button {
       TransitionTiming.event("notch tab selected page=\(page.rawValue)")

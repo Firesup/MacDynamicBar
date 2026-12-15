@@ -111,7 +111,7 @@ final class IslandWindowController {
   func collapseMedia() {
     state.collapseForPausedMedia(
       mediaEnabled: settings.mediaEnabled, todayEnabled: settings.todayEnabled,
-      shelfEnabled: settings.shelfEnabled)
+      shelfEnabled: settings.shelfEnabled, timerEnabled: settings.timerEnabled)
   }
 
   func applySettings(reposition: Bool = false) {
@@ -200,7 +200,7 @@ final class IslandWindowController {
     var largest = layout
     largest.configuration.expandedContentHeight = max(
       settings.contentHeight(for: .music), settings.contentHeight(for: .today),
-      settings.contentHeight(for: .shelf))
+      settings.contentHeight(for: .shelf), settings.contentHeight(for: .timer))
     let expanded = largest.size(for: .expanded)
     let hover = layout.size(for: .hover)
     let canvasSize = CGSize(
@@ -277,9 +277,7 @@ final class IslandWindowController {
     guard popups.active != nil else {
       var pageLayout = layout
       pageLayout.configuration.expandedContentHeight = settings.contentHeight(
-        for: state.effectivePage(
-          mediaEnabled: settings.mediaEnabled, todayEnabled: settings.todayEnabled,
-          shelfEnabled: settings.shelfEnabled))
+        for: state.effectivePage(settings))
       return pageLayout.size(for: presentation)
     }
     var size = layout.size(for: .expanded)

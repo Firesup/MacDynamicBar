@@ -41,6 +41,13 @@ final class IslandCoordinator {
     volumeHUD.onEvent = { [weak self] in self?.submit($0) }
 
     airPods.onEvent = { [weak self] event in self?.submit(event) }
+    activities.timer.onFinish = { [weak self] in
+      NSSound(named: "Glass")?.play()
+      self?.submit(
+        IslandPopup(
+          kind: .timer, key: "timer.done.\(UUID())", title: "Timer Done",
+          subtitle: "Your timer finished", symbol: "timer"))
+    }
     airPods.nameForAddress = { [weak self] rawAddress in
       guard let address = BluetoothOutputNaming.address(in: rawAddress) else { return nil }
       return self?.session.outputs.devices.first { $0.bluetoothAddress == address }?.name
@@ -85,6 +92,7 @@ final class IslandCoordinator {
     popups.displayDuration = settings.popupDuration
     session.apply(settings)
     shelf.setEnabled(settings.shelfEnabled)
+    if !settings.timerEnabled { activities.timer.cancel() }
     widgets.today.applySettings()
     if settings.islandEnabled && !previouslyEnabled { hiddenAfterPause = false }
     previouslyEnabled = settings.islandEnabled

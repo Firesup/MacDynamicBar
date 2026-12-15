@@ -12,7 +12,7 @@ enum IslandContentPolicy {
   }
 }
 
-enum IslandPage: String, Equatable { case music, today, shelf }
+enum IslandPage: String, Equatable { case music, today, shelf, timer }
 
 enum IslandPresentation: Equatable {
   case compact, hover, expanded
@@ -25,18 +25,25 @@ final class IslandState: ObservableObject {
   @Published private(set) var completingReminder = false
   @Published private(set) var draggingShelf = false
   private var beforeShelfDrop: (page: IslandPage, presentation: IslandPresentation, pinned: Bool)?
-  func effectivePage(mediaEnabled: Bool, todayEnabled: Bool, shelfEnabled: Bool = false)
-    -> IslandPage
-  {
+  func effectivePage(
+    mediaEnabled: Bool, todayEnabled: Bool, shelfEnabled: Bool = false, timerEnabled: Bool = false
+  ) -> IslandPage {
     switch page {
     case .music where mediaEnabled: return .music
     case .today where todayEnabled: return .today
     case .shelf where shelfEnabled: return .shelf
+    case .timer where timerEnabled: return .timer
     default:
       if todayEnabled { return .today }
       if shelfEnabled { return .shelf }
+      if timerEnabled && !mediaEnabled { return .timer }
       return .music
     }
+  }
+  func effectivePage(_ settings: MinnowSettings) -> IslandPage {
+    effectivePage(
+      mediaEnabled: settings.mediaEnabled, todayEnabled: settings.todayEnabled,
+      shelfEnabled: settings.shelfEnabled, timerEnabled: settings.timerEnabled)
   }
   func beginShelfDrop() {
     guard beforeShelfDrop == nil else { return }
@@ -146,9 +153,12 @@ final class IslandState: ObservableObject {
     }
   }
 
-  func collapseForPausedMedia(mediaEnabled: Bool, todayEnabled: Bool, shelfEnabled: Bool = false) {
+  func collapseForPausedMedia(
+    mediaEnabled: Bool, todayEnabled: Bool, shelfEnabled: Bool = false, timerEnabled: Bool = false
+  ) {
     if effectivePage(
-      mediaEnabled: mediaEnabled, todayEnabled: todayEnabled, shelfEnabled: shelfEnabled) == .music
+      mediaEnabled: mediaEnabled, todayEnabled: todayEnabled, shelfEnabled: shelfEnabled,
+      timerEnabled: timerEnabled) == .music
     {
       collapse()
     }

@@ -122,6 +122,7 @@ final class MinnowSettings: ObservableObject {
     didSet { save("todayReminderSelection", try! JSONEncoder().encode(selectedReminderLists)) }
   }
   @Published var shelfEnabled: Bool { didSet { save("minnowShelfEnabled", shelfEnabled) } }
+  @Published var timerEnabled: Bool { didSet { save("minnowTimerEnabled", timerEnabled) } }
   var todayEnabled: Bool { calendarEnabled || remindersEnabled }
   @Published var brightnessHUD: Bool { didSet { save("brightnessHUD", brightnessHUD) } }
   init(defaults: UserDefaults = .standard) {
@@ -150,6 +151,7 @@ final class MinnowSettings: ObservableObject {
     lockCalendar = bool("lockCalendar", false)
     lockReminders = bool("lockReminders", false)
     shelfEnabled = bool("minnowShelfEnabled", false)
+    timerEnabled = bool("minnowTimerEnabled", true)
     calendarEnabled = bool("todayCalendarEnabled", bool("lockCalendar", false))
     remindersEnabled = bool("todayRemindersEnabled", bool("lockReminders", false))
     selectedCalendars =
@@ -216,16 +218,18 @@ final class MinnowSettings: ObservableObject {
 
   func contentHeight(for page: IslandPage) -> CGFloat {
     let music = configuration.expandedContentHeight
-    let tabs: CGFloat = todayEnabled || shelfEnabled ? 28 : 0
+    let tabs: CGFloat = todayEnabled || shelfEnabled || timerEnabled ? 28 : 0
     switch page {
     case .music: return music + tabs
     case .today: return min(360, max(232, music + tabs))
     case .shelf: return max(232, music + tabs)
+    case .timer: return max(150, music + tabs)
     }
   }
 
   func resetPreferences() {
     shelfEnabled = false
+    timerEnabled = true
     calendarEnabled = false
     remindersEnabled = false
     selectedCalendars = .all
