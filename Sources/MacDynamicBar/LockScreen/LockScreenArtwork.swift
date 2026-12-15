@@ -120,6 +120,8 @@ struct LockScreenArtworkScene: View {
   let resize: (CGFloat) -> Void
   let showBackdrop: (NSImage?) -> Void
   @State private var catalogCover: (lookup: Lookup, image: NSImage)?
+  @StateObject private var lyrics = LyricsStore()
+  @State private var showsLyrics = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -148,6 +150,16 @@ struct LockScreenArtworkScene: View {
 
     VStack(spacing: LockScreenGeometry.artworkSpacing) {
       if side > 0, let cover {
+        ZStack {
+          if showsLyrics {
+            Button { setLyrics(false) } label: {
+              LockScreenLyricsView(player: player, lyrics: lyrics)
+                .frame(width: side, height: side).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Show album artwork")
+            .transition(.opacity.combined(with: .scale(scale: 0.97)))
+          } else {
         Button { toggle() } label: {
           Image(decorative: cover, scale: backingScale).resizable().interpolation(.high).scaledToFit()
             .frame(width: side, height: side)
@@ -157,6 +169,9 @@ struct LockScreenArtworkScene: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Collapse album artwork")
+        .transition(.opacity.combined(with: .scale(scale: 0.97)))
+          }
+        }
         .transition(reduceMotion ? .opacity : coverTransition(side: side, cardWidth: playerSize.width))
       }
       playerCard(showThumbnail: side == 0)
@@ -166,7 +181,22 @@ struct LockScreenArtworkScene: View {
     .animation(
       reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.5, dampingFraction: 0.86),
       value: side)
-    .onChange(of: side, initial: true) { _, size in resize(size) }
+    .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.45, dampingFraction: 0.9),
+               value: showsLyrics)
+    .onChange(of: side, initial: true) { _, size in
+      if size == 0 { showsLyrics = false }
+      resize(size)
+    }
+    .task(id: LyricsKey(
+      track: player.track, duration: player.duration,
+      active: presentation.isExpanded && card.settings.onlineLyrics)) {
+      // Fetch only while the artwork is expanded with lyrics enabled.
+      if presentation.isExpanded && card.settings.onlineLyrics {
+        lyrics.fetch(for: player.track, duration: player.duration)
+      } else {
+        lyrics.trackChanged(nil)
+      }
+    }
     .onChange(of: backdrop.map(ObjectIdentifier.init), initial: true) { _, _ in
       showBackdrop(backdrop)
     }
@@ -187,6 +217,9 @@ struct LockScreenArtworkScene: View {
     if maximumCoverSide >= 80, player.track != nil {
       content.onExpandArtwork = { toggle() }
     }
+    if !showThumbnail, card.settings.onlineLyrics {
+      content.lyricsToggle = (showsLyrics, { setLyrics(!showsLyrics) })
+    }
     return content
   }
 
@@ -200,8 +233,87 @@ struct LockScreenArtworkScene: View {
     return .scale(scale: 48 / side, anchor: UnitPoint(x: x, y: y)).combined(with: .opacity)
   }
 
+  private struct LyricsKey: Equatable {
+    let track: MusicTrack?
+    let duration: TimeInterval
+    let active: Bool
+  }
+
+  private func setLyrics(_ shown: Bool) {
+    guard canInteract() else { return }
+    showsLyrics = shown
+  }
+
   private func toggle() {
     guard canInteract() else { return }
     presentation.isExpanded.toggle()
+  }
+}
+
+/// Synced lyrics in the expanded cover's square: the sung line bright and large,
+/// neighbours fading and softening with distance, scrolling with a spring.
+struct LockScreenLyricsView: View {
+  @ObservedObject var player: MediaPlayer
+  @ObservedObject var lyrics: LyricsStore
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    TimelineView(.animation(minimumInterval: 0.25, paused: !player.isPlaying)) { context in
+      let index = SyncedLyrics.currentIndex(
+        in: lyrics.lines, at: player.playbackPosition(at: context.date))
+      Group {
+        if lyrics.lines.isEmpty {
+          Text(lyrics.status)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.7))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+          ScrollViewReader { proxy in
+            ScrollView(showsIndicators: false) {
+              VStack(alignment: .leading, spacing: 16) {
+                ForEach(Array(lyrics.lines.enumerated()), id: \.element.id) { offset, line in
+                  let distance = abs(offset - (index ?? -1))
+                  Text(line.text.isEmpty ? "♪" : line.text)
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(.white.opacity(distance == 0 ? 1 : 0.38))
+                    .blur(radius: reduceMotion ? 0 : min(2.5, Double(distance) * 0.8))
+                    .scaleEffect(distance == 0 || reduceMotion ? 1 : 0.96, anchor: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .id(line.id)
+                }
+              }
+              .padding(.vertical, 140)
+              .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: index)
+            }
+            .scrollDisabled(true)
+            .onChange(of: index, initial: true) { _, value in
+              guard let value else { return }
+              let id = lyrics.lines[value].id
+              if reduceMotion {
+                proxy.scrollTo(id, anchor: UnitPoint(x: 0, y: 0.35))
+              } else {
+                withAnimation(.spring(response: 0.6, dampingFraction: 0.86)) {
+                  proxy.scrollTo(id, anchor: UnitPoint(x: 0, y: 0.35))
+                }
+              }
+            }
+          }
+          // Lines fade in and out at the top and bottom edges.
+          .mask(LinearGradient(
+            stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.18),
+                    .init(color: .black, location: 0.8), .init(color: .clear, location: 1)],
+            startPoint: .top, endPoint: .bottom))
+        }
+      }
+    }
+    .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("Lyrics")
+    .accessibilityValue(currentLine ?? lyrics.status)
+  }
+
+  private var currentLine: String? {
+    SyncedLyrics.currentIndex(in: lyrics.lines, at: player.playbackPosition(at: .now))
+      .map { lyrics.lines[$0].text }
   }
 }

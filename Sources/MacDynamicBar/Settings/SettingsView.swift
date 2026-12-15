@@ -278,10 +278,10 @@ struct MinnowSettingsView: View {
         }
         LockScreenStatusView(controller: coordinator.lockScreen)
       }
-      SettingsGroup("Lyrics", comingSoon: true) {
-        Toggle("Lock Screen Lyrics", isOn: .constant(false))
-        Divider()
-        Button("Open Music Scene Preview…") {}
+      SettingsGroup(
+        "Lyrics", caption: "Looks up the playing track's title, artist, album and length on lrclib.net."
+      ) {
+        Toggle("Lyrics in Expanded Artwork", isOn: $settings.onlineLyrics)
       }
       SettingsGroup("Widgets", comingSoon: true) {
         Toggle("Mac Battery", isOn: .constant(false))

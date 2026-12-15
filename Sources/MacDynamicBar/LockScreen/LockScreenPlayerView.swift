@@ -18,6 +18,8 @@ struct LockScreenPlayerView: View {
   let perform: (LockScreenPlaybackAction) -> Void
   var showsArtworkThumbnail = true
   var onExpandArtwork: (() -> Void)? = nil
+  /// Set in the expanded artwork state when lyrics are enabled.
+  var lyricsToggle: (shown: Bool, toggle: () -> Void)? = nil
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
   private var backingOpacity: Double {
@@ -32,7 +34,15 @@ struct LockScreenPlayerView: View {
   var body: some View {
     VStack(spacing: showsArtworkThumbnail ? 8 : 4) {
       HStack(spacing: 13) {
-        if !showsArtworkThumbnail && settings.audioReactive {
+        if !showsArtworkThumbnail, let lyricsToggle {
+          Button(action: lyricsToggle.toggle) {
+            Image(systemName: lyricsToggle.shown ? "quote.bubble.fill" : "quote.bubble")
+              .font(.system(size: 15, weight: .semibold))
+              .frame(width: 30, height: 30).contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel(lyricsToggle.shown ? "Hide lyrics" : "Show lyrics")
+        } else if !showsArtworkThumbnail && settings.audioReactive {
           PlaybackIndicator(isPlaying: player.isPlaying, audio: audio, style: .lockScreen)
             .hidden()
             .accessibilityHidden(true)
@@ -54,6 +64,10 @@ struct LockScreenPlayerView: View {
         }.frame(maxWidth: .infinity, alignment: showsArtworkThumbnail ? .leading : .center)
         if settings.audioReactive {
           PlaybackIndicator(isPlaying: player.isPlaying, audio: audio, style: .lockScreen)
+            .frame(width: lyricsToggle != nil && !showsArtworkThumbnail ? 30 : nil)
+        } else if lyricsToggle != nil && !showsArtworkThumbnail {
+          // Balances the lyrics button so the title stays centred.
+          Color.clear.frame(width: 30, height: 30).accessibilityHidden(true)
         }
       }
       TimelineView(.periodic(from: .now, by: 0.5)) { context in
