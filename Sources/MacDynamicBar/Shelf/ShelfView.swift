@@ -107,10 +107,7 @@ struct ShelfSettingsView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       Toggle("Enable Shelf", isOn: $settings.shelfEnabled)
-      Text(
-        "Add files here or drop them on the island. Shelf stores references to their original locations. Removing a Shelf item leaves its source file in place."
-      )
-      .foregroundStyle(.secondary)
+      Text("Drop files here or on the island.").foregroundStyle(.secondary)
       ShelfView(shelf: shelf).frame(height: 280)
         .background(.white.opacity(targeted ? 0.10 : 0.04), in: RoundedRectangle(cornerRadius: 16))
         .onDrop(of: [UTType.fileURL.identifier], isTargeted: $targeted) { providers in
@@ -118,10 +115,7 @@ struct ShelfSettingsView: View {
           Task { await shelf.importFiles(providers) }
           return true
         }.disabled(!settings.shelfEnabled)
-      Text(
-        "Up to 30 files or folders. Move/delete/access changes may require re-adding a file. AirDrop uses macOS's native recipient picker and needs compatible hardware and connectivity. Shelf is never shown on the lock screen."
-      )
-      .font(.caption).foregroundStyle(.secondary)
+      Text("Up to 30 files or folders.").font(.caption).foregroundStyle(.secondary)
     }
     .onAppear { shelf.setEnabled(settings.shelfEnabled) }
     .onChange(of: settings.shelfEnabled) { _, enabled in shelf.setEnabled(enabled) }

@@ -22,6 +22,19 @@ enum SourcePreference: String, CaseIterable, Identifiable {
   }
 }
 
+enum LockScreenCardAppearance: String, CaseIterable {
+  case frosted, glass, clearGlass, albumGlass
+
+  var title: String {
+    switch self {
+    case .frosted: "Frosted"
+    case .glass: "Glass"
+    case .clearGlass: "Clear Glass"
+    case .albumGlass: "Album Glass"
+    }
+  }
+}
+
 @MainActor
 final class MinnowSettings: ObservableObject {
   static let shared = MinnowSettings()
@@ -44,6 +57,9 @@ final class MinnowSettings: ObservableObject {
     didSet { save("islandAppearanceLayout", appearanceLayout.rawValue) }
   }
   @Published var glass: Bool { didSet { save("islandGlassAppearance", glass) } }
+  @Published var notchAlbumGlass: Bool {
+    didSet { save("minnowNotchAlbumGlass", notchAlbumGlass) }
+  }
   @Published var gradientVisibility: Double {
     didSet { save("minnowGradientVisibility", gradientVisibility) }
   }
@@ -87,7 +103,9 @@ final class MinnowSettings: ObservableObject {
 
   @Published var popupDuration: Double { didSet { save("minnowPopupDuration", popupDuration) } }
   @Published var showActivities: Bool { didSet { save("minnowShowActivities", showActivities) } }
-  @Published var lockScreenGlass: Bool { didSet { save("minnowLockScreenGlass", lockScreenGlass) } }
+  @Published var lockScreenCardAppearance: LockScreenCardAppearance {
+    didSet { save("minnowLockScreenCardAppearance", lockScreenCardAppearance.rawValue) }
+  }
   @Published var lockScreenPlayer: Bool {
     didSet { save("minnowLockScreenPlayer", lockScreenPlayer) }
   }
@@ -121,9 +139,14 @@ final class MinnowSettings: ObservableObject {
     airPodsPopups = bool("minnowAirPodsPopups", true)
     lowBatteryPopups = bool("minnowLowBatteryPopups", true)
     popupDuration = number("minnowPopupDuration", 2, 1...10)
-    showActivities = bool("minnowShowActivities", true)
+    // shortcut: Live Activities are unfinished and pinned off; read "minnowShowActivities" again once they ship.
+    showActivities = false
     lockScreenPlayer = bool("minnowLockScreenPlayer", false)
-    lockScreenGlass = bool("minnowLockScreenGlass", false)
+    let legacyLockScreenGlass = defaults.object(forKey: "minnowLockScreenGlass") as? Bool
+    lockScreenCardAppearance =
+      LockScreenCardAppearance(rawValue: defaults.string(forKey: "minnowLockScreenCardAppearance") ?? "")
+      ?? legacyLockScreenGlass.map { $0 ? .glass : .frosted }
+      ?? .clearGlass
     onlineLyrics = bool("minnowOnlineLyrics", false)
     lockBattery = bool("lockBattery", true)
     lockWeather = bool("lockWeather", false)
@@ -168,6 +191,7 @@ final class MinnowSettings: ObservableObject {
       ?? .standard
     glass = bool("islandGlassAppearance", false)
     opacity = number("islandBackgroundOpacity", 1, 0.35...1)
+    notchAlbumGlass = bool("minnowNotchAlbumGlass", false)
     gradientVisibility = number("minnowGradientVisibility", 0.45, 0...0.85)
     slightHover = bool("minnowSlightHover", true)
     expandOnHover = bool("expandIslandOnHover", false)
@@ -218,7 +242,7 @@ final class MinnowSettings: ObservableObject {
     lockCalendar = false
     lockReminders = false
     lockScreenPlayer = false
-    lockScreenGlass = false
+    lockScreenCardAppearance = .clearGlass
     onlineLyrics = false
     popupDuration = 2
     showActivities = true
@@ -237,6 +261,7 @@ final class MinnowSettings: ObservableObject {
     glass = false
     opacity = 1
     appearanceLayout = .standard
+    notchAlbumGlass = false
     gradientVisibility = 0.45
     islandShape = .notch
     slightHover = true

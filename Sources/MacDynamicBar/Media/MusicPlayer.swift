@@ -62,16 +62,18 @@ protocol DesktopPlayback: AnyObject {
   func start()
   func stop()
   func refresh()
+  func refreshLockedMetadata(isCurrent: @escaping @MainActor () -> Bool) async
   func setSessionLocked(_ locked: Bool)
   func togglePlayback()
   func next()
   func previous()
   func playbackPosition(at date: Date) -> TimeInterval
-  func seek(to position: TimeInterval, expectedTrackID: String)
+  func seek(to position: TimeInterval, expectedTrackID: String) async
 }
 
 extension DesktopPlayback {
   func setSessionLocked(_ locked: Bool) {}
+  func refreshLockedMetadata(isCurrent: @escaping @MainActor () -> Bool) async {}
 }
 
 extension AppleMusicPlayer: DesktopPlayback {}
@@ -122,6 +124,12 @@ final class MediaPlayer: ObservableObject {
     appleMusic.refresh()
     spotify.refresh()
   }
+  func refreshLockedMetadata(isCurrent: @escaping @MainActor () -> Bool) async {
+    guard let source = selectedSource, let current else { return }
+    await current.refreshLockedMetadata { [weak self] in
+      self?.selectedSource == source && isCurrent()
+    }
+  }
   func setSessionLocked(_ locked: Bool) {
     appleMusic.setSessionLocked(locked)
     spotify.setSessionLocked(locked)
@@ -140,9 +148,9 @@ final class MediaPlayer: ObservableObject {
     return SeekTarget(source: source, trackID: id)
   }
 
-  func seek(to position: TimeInterval, expected target: SeekTarget) {
+  func seek(to position: TimeInterval, expected target: SeekTarget) async {
     guard seekTarget == target else { return }
-    current?.seek(to: position, expectedTrackID: target.trackID)
+    await current?.seek(to: position, expectedTrackID: target.trackID)
   }
 
   func setSourcePreference(_ preference: SourcePreference) {
