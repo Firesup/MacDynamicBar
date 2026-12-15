@@ -13,11 +13,17 @@ struct LockScreenGeometry {
     return CGRect(x: screen.midX - width / 2, y: screen.minY + screen.height * 0.20 + 4,
                   width: width, height: height)
   }
+  /// 1 on a 956 pt tall display (13-inch MacBook Air default). Bigger and
+  /// smaller displays, or scaled resolutions, grow or shrink the cover, the
+  /// lyrics column and lyric text within limits.
+  static func scale(screen: CGRect) -> CGFloat {
+    min(1.35, max(0.85, screen.height / 956))
+  }
   static func artworkSideLimit(screen: CGRect) -> CGFloat {
     let compact = playerFrame(screen: screen)
     let available = screen.minY + screen.height * 0.74 - compact.minY - artworkSpacing
     let side = min(available - 128, available / 1.29)
-    return max(0, min(400, side, screen.width - 40))
+    return max(0, min(400 * scale(screen: screen), side, screen.width - 40))
   }
 
   static func expandedPlayerSize(compact: CGSize, side: CGFloat) -> CGSize {
@@ -37,12 +43,12 @@ struct LockScreenGeometry {
   }
   /// Lyrics focus: the cover-and-card column (`column` wide) shifts left and the
   /// lyrics take the space to its right. X values are from the window's left edge.
-  static func lyricsLayout(width: CGFloat, column: CGFloat)
+  static func lyricsLayout(width: CGFloat, column: CGFloat, scale: CGFloat = 1)
     -> (columnCenter: CGFloat, lyricsX: CGFloat, lyricsWidth: CGFloat)
   {
     let center = max(40 + column / 2, width * 0.27)
-    let x = center + column / 2 + 64
-    return (center, x, max(0, min(640, width - 48 - x)))
+    let x = center + column / 2 + 64 * scale
+    return (center, x, max(0, min(640 * scale, width - 48 - x)))
   }
   static func accepts(_ point: CGPoint, size: CGSize) -> Bool {
     CGRect(origin: .zero, size: size).contains(point)
@@ -281,6 +287,7 @@ struct LockSessionSnapshot {
       let hosting = LockCardHostingView(rootView: LockScreenArtworkScene(
         player: session.player, presentation: artworkPresentation, card: card,
         compactSize: frame.size, maximumCoverSide: LockScreenGeometry.artworkSideLimit(screen: screenFrame),
+        displayScale: LockScreenGeometry.scale(screen: screenFrame),
         backingScale: screen.backingScaleFactor,
         canInteract: { [weak self] in self?.allowsArtworkInteraction == true },
         resize: { [weak self, weak created] side, lyrics in
@@ -294,7 +301,8 @@ struct LockSessionSnapshot {
       hosting.frame = CGRect(origin: .zero, size: fullFrame.size)
       hosting.autoresizingMask = [.width, .height]
       hosting.acceptsPoint = Self.hitRegion(
-        size: fullFrame.size, compact: frame.size, side: 0, lyrics: false)
+        size: fullFrame.size, compact: frame.size, side: 0, lyrics: false,
+        scale: LockScreenGeometry.scale(screen: screen.frame))
       created.contentView = hosting
       panel = created
       placementDeadline = .now.addingTimeInterval(2)
@@ -384,16 +392,18 @@ struct LockSessionSnapshot {
       let hosting = panel.contentView as? LockCardHostingView<LockScreenArtworkScene> else { return }
     let compact = LockScreenGeometry.playerFrame(screen: screen)
     hosting.acceptsPoint = Self.hitRegion(
-      size: panel.frame.size, compact: compact.size, side: side, lyrics: lyrics)
+      size: panel.frame.size, compact: compact.size, side: side, lyrics: lyrics,
+      scale: LockScreenGeometry.scale(screen: screen))
   }
 
   /// The card, the cover above it when expanded, and the lyrics beside them when
   /// focused, in the full-size window's bottom-left coordinates.
   static func hitRegion(
-    size: CGSize, compact: CGSize, side: CGFloat, lyrics: Bool
+    size: CGSize, compact: CGSize, side: CGFloat, lyrics: Bool, scale: CGFloat = 1
   ) -> (CGPoint) -> Bool {
     let player = LockScreenGeometry.expandedPlayerSize(compact: compact, side: side)
-    let layout = LockScreenGeometry.lyricsLayout(width: size.width, column: max(side, player.width))
+    let layout = LockScreenGeometry.lyricsLayout(
+      width: size.width, column: max(side, player.width), scale: scale)
     let center = lyrics ? layout.columnCenter : size.width / 2
     let card = CGRect(x: center - player.width / 2, y: 0, width: player.width, height: player.height)
     let cover = CGRect(x: center - side / 2, y: player.height + LockScreenGeometry.artworkSpacing,

@@ -424,3 +424,32 @@ func compactLockCardRendersAppearancesWithoutStartingAnotherMediaSession() async
   #expect(layout.columnCenter - 200 >= 40)
   #expect(layout.lyricsX + layout.lyricsWidth <= size.width - 48)
 }
+
+@Test func lockScreenLayoutScalesWithDisplaySize() {
+  // 13" Air, 14" Pro, 16" Pro, an older 1280 x 800 Mac, and a "More Space" 16".
+  let screens = [
+    CGRect(x: 0, y: 0, width: 1470, height: 956), CGRect(x: 0, y: 0, width: 1512, height: 982),
+    CGRect(x: 0, y: 0, width: 1728, height: 1117), CGRect(x: 0, y: 0, width: 1280, height: 800),
+    CGRect(x: 0, y: 0, width: 2056, height: 1329),
+  ]
+  for screen in screens {
+    let scale = LockScreenGeometry.scale(screen: screen)
+    let side = LockScreenGeometry.artworkSideLimit(screen: screen)
+    let player = LockScreenGeometry.playerFrame(screen: screen)
+    let artwork = LockScreenGeometry.artworkFrame(screen: screen, side: side)
+    #expect(scale >= 0.85 && scale <= 1.35)
+    #expect(side >= 200 && side <= 400 * scale)
+    // The expanded artwork stays below the clock (top 26%) and above login.
+    #expect(artwork.maxY <= screen.maxY - screen.height * 0.26 + 1)
+    #expect(player.minY >= screen.height * 0.2)
+    let layout = LockScreenGeometry.lyricsLayout(width: screen.width, column: side, scale: scale)
+    #expect(layout.columnCenter - side / 2 >= 40)
+    #expect(layout.lyricsWidth >= 300)
+    #expect(layout.lyricsX + layout.lyricsWidth <= screen.width - 48)
+  }
+  #expect(LockScreenGeometry.scale(screen: screens[0]) == 1)
+  #expect(LockScreenGeometry.artworkSideLimit(screen: screens[4]) > 400)
+  #expect(IslandConfiguration.automaticExpandedWidth(screenWidth: 1512) == 408)
+  #expect(IslandConfiguration.automaticExpandedWidth(screenWidth: 2056) > 408)
+  #expect(IslandConfiguration.automaticExpandedWidth(screenWidth: 1280) < 408)
+}

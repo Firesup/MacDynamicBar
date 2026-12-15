@@ -115,6 +115,7 @@ struct LockScreenArtworkScene: View {
   let card: LockScreenPlayerView
   let compactSize: CGSize
   let maximumCoverSide: CGFloat
+  let displayScale: CGFloat
   let backingScale: CGFloat
   let canInteract: () -> Bool
   let resize: (CGFloat, Bool) -> Void
@@ -158,7 +159,7 @@ struct LockScreenArtworkScene: View {
     let focused = showsLyrics && side > 0
     GeometryReader { geometry in
     let layout = LockScreenGeometry.lyricsLayout(
-      width: geometry.size.width, column: max(side, playerSize.width))
+      width: geometry.size.width, column: max(side, playerSize.width), scale: displayScale)
     ZStack(alignment: .topLeading) {
     VStack(spacing: LockScreenGeometry.artworkSpacing) {
       if side > 0, let cover = shownCover {
@@ -182,7 +183,7 @@ struct LockScreenArtworkScene: View {
     .offset(x: focused ? layout.columnCenter - geometry.size.width / 2 : 0)
     if focused {
       ZStack(alignment: .topTrailing) {
-        LockScreenLyricsView(player: player, lyrics: lyrics, fontSize: 30) { time in
+        LockScreenLyricsView(player: player, lyrics: lyrics, fontSize: (30 * displayScale).rounded()) { time in
           guard canInteract() else { return }
           card.perform(.seek(time))
         }

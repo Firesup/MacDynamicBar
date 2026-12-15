@@ -155,9 +155,16 @@ final class IslandWindowController {
       notchWidth = 160
       notchCenterX = screen.frame.midX
     }
+    var configuration = configuration
+    if settings.automaticSizing {
+      configuration.expandedWidth = IslandConfiguration.automaticExpandedWidth(
+        screenWidth: screen.frame.width)
+    }
+    // Without a notch, match the menu bar's height (24 pt if it is hidden).
+    let menuBar = screen.frame.maxY - screen.visibleFrame.maxY
     let layout = IslandLayout(
       screenFrame: screen.frame, notchWidth: notchWidth,
-      notchHeight: hasNotch ? screen.safeAreaInsets.top : 28,
+      notchHeight: hasNotch ? screen.safeAreaInsets.top : (menuBar > 0 ? menuBar : 24),
       physicalCameraSize: hasNotch && screen.auxiliaryTopLeftArea != nil && screen.auxiliaryTopRightArea != nil
         ? CGSize(width: notchWidth, height: screen.safeAreaInsets.top) : .zero,
       showsMiniPlayer: (player.track != nil && settings.mediaEnabled) || settings.todayEnabled
