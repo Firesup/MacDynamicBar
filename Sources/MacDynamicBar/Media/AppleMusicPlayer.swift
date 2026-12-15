@@ -303,14 +303,14 @@ final class AppleMusicPlayer: ObservableObject {
   }
 
   func seek(to position: TimeInterval, expectedTrackID: String) async {
-    guard !sessionLocked, canControlPlayback, track?.id == expectedTrackID,
+    guard canControlPlayback, track?.id == expectedTrackID,
       let command = DesktopSeek.make(
         source: .appleMusic, trackID: expectedTrackID,
         position: position, duration: duration)
     else { return }
     let version = lifecycle
     let result = await execute(command.script)
-    guard version == lifecycle, !sessionLocked, track?.id == expectedTrackID else { return }
+    guard version == lifecycle, track?.id == expectedTrackID else { return }
     guard let result else {
       onChange?()
       return

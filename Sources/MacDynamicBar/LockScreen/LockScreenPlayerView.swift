@@ -40,9 +40,13 @@ struct LockScreenPlayerView: View {
       HStack(spacing: 13) {
         if !showsArtworkThumbnail, let lyricsToggle {
           Button(action: lyricsToggle.toggle) {
-            Image(systemName: lyricsToggle.shown ? "quote.bubble.fill" : "quote.bubble")
-              .font(.system(size: 15, weight: .semibold))
-              .frame(width: 30, height: 30).contentShape(Rectangle())
+            // One constant glyph; only its backing changes, so nothing is swapped
+            // in or out while the card slides.
+            Image(systemName: "quote.bubble.fill")
+              .font(.system(size: 14, weight: .semibold))
+              .frame(width: 30, height: 30)
+              .background(.white.opacity(lyricsToggle.shown ? 0.22 : 0), in: Circle())
+              .contentShape(Circle())
           }
           .buttonStyle(.plain)
           .accessibilityLabel(lyricsToggle.shown ? "Hide lyrics" : "Show lyrics")

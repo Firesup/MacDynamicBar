@@ -122,6 +122,9 @@ struct LockScreenArtworkScene: View {
   @State private var catalogCover: (lookup: Lookup, image: NSImage)?
   @StateObject private var lyrics = LyricsStore()
   @State private var showsLyrics = false
+  /// The last shown cover, held while a skipped-to track's artwork loads so the
+  /// expanded (or lyrics) state and its backdrop survive the gap.
+  @State private var heldCover: (image: CGImage, side: CGFloat, artwork: NSImage)?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -144,9 +147,13 @@ struct LockScreenArtworkScene: View {
     let cover = useUpgrade ? upgradedBitmap : original
     let visiblePixels = max(originalPixels, upgradePixels)
     let requestedSide = min(maximumCoverSide, CGFloat(visiblePixels) / backingScale).rounded(.down)
-    let side = presentation.isExpanded && requestedSide >= 80 ? requestedSide : 0
+    let liveSide = presentation.isExpanded && requestedSide >= 80 ? requestedSide : 0
+    let held = presentation.isExpanded && liveSide == 0 && player.track != nil ? heldCover : nil
+    let side = held?.side ?? liveSide
+    let shownCover = held?.image ?? cover
+    let liveArtwork = useUpgrade ? upgrade : player.artwork
     let playerSize = LockScreenGeometry.expandedPlayerSize(compact: compactSize, side: side)
-    let backdrop = side > 0 && !reduceTransparency ? (useUpgrade ? upgrade : player.artwork) : nil
+    let backdrop = side > 0 && !reduceTransparency ? (held?.artwork ?? liveArtwork) : nil
 
     let focused = showsLyrics && side > 0
     GeometryReader { geometry in
@@ -154,7 +161,7 @@ struct LockScreenArtworkScene: View {
       width: geometry.size.width, column: max(side, playerSize.width))
     ZStack(alignment: .topLeading) {
     VStack(spacing: LockScreenGeometry.artworkSpacing) {
-      if side > 0, let cover {
+      if side > 0, let cover = shownCover {
         Button { focused ? setLyrics(false) : toggle() } label: {
           Image(decorative: cover, scale: backingScale).resizable().interpolation(.high).scaledToFit()
             .frame(width: side, height: side)
@@ -170,7 +177,8 @@ struct LockScreenArtworkScene: View {
         .frame(width: playerSize.width, height: playerSize.height)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-    // The cover and card slide left as one column; they never leave the screen.
+    // The cover and card slide left as one flattened column; they never leave the screen.
+    .compositingGroup()
     .offset(x: focused ? layout.columnCenter - geometry.size.width / 2 : 0)
     if focused {
       ZStack(alignment: .topTrailing) {
@@ -200,6 +208,18 @@ struct LockScreenArtworkScene: View {
       value: side)
     .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.45, dampingFraction: 0.9),
                value: showsLyrics)
+    .onChange(of: liveArtwork.map(ObjectIdentifier.init), initial: true) { _, _ in
+      if liveSide > 0, let cover, let liveArtwork {
+        heldCover = (cover, liveSide, liveArtwork)
+      } else if !presentation.isExpanded {
+        heldCover = nil
+      }
+    }
+    .task(id: player.track) {
+      // A track with no artwork at all eventually lets the hold go.
+      try? await Task.sleep(for: .seconds(4))
+      if !Task.isCancelled, LockScreenArtwork.bestBitmap(player.artwork) == nil { heldCover = nil }
+    }
     .onChange(of: side, initial: true) { _, size in
       if size == 0 { showsLyrics = false }
       resize(size, showsLyrics && size > 0)

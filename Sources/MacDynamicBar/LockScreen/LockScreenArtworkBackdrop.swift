@@ -225,6 +225,8 @@ struct LockScreenArtworkBackdrop: View {
           TimelineView(.animation(minimumInterval: 1 / 20, paused: reduceMotion)) { context in
             LockScreenCoverMesh(colors: meshColors, time: context.date.timeIntervalSinceReferenceDate)
           }
+          // A new track's colours blend in rather than snapping.
+          .animation(.easeInOut(duration: 1), value: meshColors)
         } else if let rendered, rendered.identity == identity {
           Image(decorative: rendered.image, scale: 1)
             .resizable()
