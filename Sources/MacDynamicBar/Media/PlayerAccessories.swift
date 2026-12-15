@@ -236,7 +236,7 @@ final class PlayerAccessories: ObservableObject {
       // Re-read Spotify's real position near the end, since seeks made in Spotify may not notify us.
       try? await Task.sleep(for: .seconds(remaining > 3 ? remaining - 2 : remaining))
       guard !Task.isCancelled, let self else { return }
-      if remaining > 3 { self.player.refresh() } else { self.player.seek(to: 0, expected: target) }
+      if remaining > 3 { self.player.refresh() } else { await self.player.seek(to: 0, expected: target) }
     }
   }
 
