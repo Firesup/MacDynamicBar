@@ -54,3 +54,23 @@ import Testing
   #expect(IslandTimer.format(300) == "5:00")
   #expect(IslandTimer.format(3661) == "1:01:01")
 }
+
+@Test @MainActor func timerSettingPersistsAndControlsTheTimerPage() throws {
+  let suite = "MinnowTimerSetting.\(UUID())"
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  defer { defaults.removePersistentDomain(forName: suite) }
+  let settings = MinnowSettings(defaults: defaults)
+  #expect(settings.timerEnabled)
+  let state = IslandState()
+  state.page = .timer
+  #expect(state.effectivePage(settings) == .timer)
+  #expect(settings.contentHeight(for: .music) == settings.configuration.expandedContentHeight + 28)
+  settings.timerEnabled = false
+  #expect(!MinnowSettings(defaults: defaults).timerEnabled)
+  #expect(state.effectivePage(settings) != .timer)
+  #expect(settings.contentHeight(for: .music) == settings.configuration.expandedContentHeight)
+  settings.mediaEnabled = false
+  settings.timerEnabled = true
+  state.page = .music
+  #expect(state.effectivePage(settings) == .timer)  // only page left with content
+}

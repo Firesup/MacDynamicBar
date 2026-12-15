@@ -50,22 +50,15 @@ struct IslandView: View {
               height: 88)
         } else {
           VStack(spacing: 0) {
-            TodayPageSwitch(state: state, settings: settings)
-            if state.effectivePage(
-              mediaEnabled: settings.mediaEnabled, todayEnabled: settings.todayEnabled,
-              shelfEnabled: settings.shelfEnabled) == .timer
-            {
+            if settings.todayEnabled || settings.shelfEnabled || settings.timerEnabled {
+              TodayPageSwitch(state: state, settings: settings)
+            }
+            if state.effectivePage(settings) == .timer {
               TimerView(timer: activities.timer)
-            } else if state.effectivePage(
-              mediaEnabled: settings.mediaEnabled, todayEnabled: settings.todayEnabled,
-              shelfEnabled: settings.shelfEnabled) == .today
-            {
+            } else if state.effectivePage(settings) == .today {
               TodayView(
                 calendar: today.calendar, reminders: today.reminders, state: state, now: today.now)
-            } else if state.effectivePage(
-              mediaEnabled: settings.mediaEnabled, todayEnabled: settings.todayEnabled,
-              shelfEnabled: settings.shelfEnabled) == .shelf
-            {
+            } else if state.effectivePage(settings) == .shelf {
               ShelfView(shelf: shelf)
             } else if settings.showActivities, !player.isPlaying || !settings.mediaEnabled,
               let activity = activities.primary
@@ -83,9 +76,7 @@ struct IslandView: View {
           .frame(
             width: layout.size(for: .expanded).width,
             height: settings.contentHeight(
-              for: state.effectivePage(
-                mediaEnabled: settings.mediaEnabled, todayEnabled: settings.todayEnabled,
-                shelfEnabled: settings.shelfEnabled))
+              for: state.effectivePage(settings))
           )
           .opacity(state.isExpanded ? 1 : 0)
           .allowsHitTesting(state.isExpanded)

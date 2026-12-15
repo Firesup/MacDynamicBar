@@ -92,6 +92,7 @@ final class IslandCoordinator {
     popups.displayDuration = settings.popupDuration
     session.apply(settings)
     shelf.setEnabled(settings.shelfEnabled)
+    if !settings.timerEnabled { activities.timer.cancel() }
     widgets.today.applySettings()
     if settings.islandEnabled && !previouslyEnabled { hiddenAfterPause = false }
     previouslyEnabled = settings.islandEnabled

@@ -46,7 +46,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case .shelf: "files drag drop thumbnails bookmark airdrop share tray"
     case .today: "calendar reminders lists connect permissions agenda overdue undated"
     case .musicScene: "lockscreen scene lyrics artwork clock widgets weather preview"
-    case .events: "popups airpods headphones connection battery charging power preview alerts"
+    case .events: "popups airpods headphones connection battery charging power preview alerts timer countdown"
     case .general: "launch login startup display visibility fullscreen menu hover haptic reset"
     case .playback:
       "music spotify source heart shuffle repeat artwork explicit waveform pause hide scrub eq"
@@ -309,6 +309,11 @@ struct MinnowSettingsView: View {
       SettingsGroup("System Feedback") {
         Toggle("Brightness Key HUD", isOn: $settings.brightnessHUD)
         Button("Preview Volume HUD") { coordinator.preview(.hud) }
+      }
+      SettingsGroup("Timer") {
+        Toggle("Timer in Island", isOn: $settings.timerEnabled)
+        Divider()
+        Button("Preview Timer Done") { coordinator.preview(.timer) }
       }
       SettingsGroup("Phone Calls", comingSoon: true) {
         Toggle("Incoming Calls", isOn: .constant(false))
