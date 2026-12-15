@@ -373,14 +373,14 @@ enum AudioOutputGlyph {
     return candidates.first(where: available) ?? "speaker.wave.2"
   }
 
-  static func image(for device: AudioOutputDevice?) -> NSImage {
+  static func image(for device: AudioOutputDevice?, weight: NSFont.Weight = .semibold) -> NSImage {
     let symbol = symbolName(for: device?.symbol) {
       NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil
     }
     // The final fallback is available on every supported macOS version (14+).
     let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)!
     let configured = image.withSymbolConfiguration(
-      NSImage.SymbolConfiguration(pointSize: 18, weight: .semibold)) ?? image
+      NSImage.SymbolConfiguration(pointSize: 20, weight: weight)) ?? image
     configured.isTemplate = true
     let size = configured.size
     let scale = 20 / max(size.width, size.height)
@@ -391,8 +391,10 @@ enum AudioOutputGlyph {
 
 struct AudioOutputIcon: View {
   let device: AudioOutputDevice?
+  var weight: NSFont.Weight = .semibold
+
   var body: some View {
-    Image(nsImage: AudioOutputGlyph.image(for: device))
+    Image(nsImage: AudioOutputGlyph.image(for: device, weight: weight))
       .renderingMode(.template).resizable().scaledToFit()
       .foregroundStyle(.white).frame(width: 20, height: 20)
       .accessibilityHidden(true)

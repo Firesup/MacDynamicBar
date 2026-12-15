@@ -8,6 +8,7 @@ struct IslandLayout {
   let screenFrame: CGRect
   let notchWidth: CGFloat
   let notchHeight: CGFloat
+  var physicalCameraSize: CGSize = .zero
   var showsMiniPlayer = false
   var notchCenterX: CGFloat? = nil
   var configuration = IslandConfiguration()

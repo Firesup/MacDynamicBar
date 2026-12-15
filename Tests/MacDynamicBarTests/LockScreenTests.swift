@@ -59,9 +59,9 @@ import Testing
   ] {
     let frame = LockScreenGeometry.playerFrame(screen: screen)
     #expect(screen.contains(frame))
-    #expect(frame.minY >= screen.minY + screen.height * 0.24)
+    #expect(frame.minY >= screen.minY + screen.height * 0.20)
     #expect(frame.maxY <= screen.minY + screen.height * 0.74)
-    #expect(frame.width <= 380 && frame.height <= 164)
+    #expect(frame.width <= 380 && frame.height <= 148)
     #expect(frame.midX == screen.midX)
   }
   #expect(LockScreenGeometry.progress(position: 50, duration: 100) == 0.5)
@@ -148,6 +148,7 @@ import Testing
 @MainActor private final class SkyLightFixture {
   var calls: [String] = []
   var failure: String?
+  var expectedLevel: Int32 = 400
   var failureCode: Int32 = -1
   func result(_ name: String) -> Int32 {
     calls.append(name)
@@ -157,7 +158,7 @@ import Testing
     .init(connection: { self.calls.append("connection"); return 1 },
       create: { _, _, _ in self.calls.append("create"); return 42 },
       level: { _, space, level in
-        #expect(space == 42 && level == 400)
+        #expect(space == 42 && level == self.expectedLevel)
         return self.result("level")
       },
       show: { _, _ in self.calls.append("show") },
@@ -234,11 +235,11 @@ import Testing
   func next() {}
   func previous() {}
   func playbackPosition(at date: Date) -> TimeInterval { 60 }
-  func seek(to position: TimeInterval, expectedTrackID: String) {}
+  func seek(to position: TimeInterval, expectedTrackID: String) async {}
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MINNOW_RENDER_LOCK_CARD"] == "1")) @MainActor
-func compactLockCardRendersGlassAndFrostedWithoutStartingAnotherMediaSession() async throws {
+func compactLockCardRendersAppearancesWithoutStartingAnotherMediaSession() async throws {
   let music = LockPlaybackFixture()
   let spotify = LockPlaybackFixture()
   spotify.track = nil
@@ -246,14 +247,21 @@ func compactLockCardRendersGlassAndFrostedWithoutStartingAnotherMediaSession() a
   let player = MediaPlayer(appleMusic: music, spotify: spotify)
   player.start()
   defer { player.stop() }
+  let settings = MinnowSettings()
+  let outputs = AudioOutputs()
+  let audio = MusicAudioLevels()
+  let accessories = PlayerAccessories(player: player)
+  defer { accessories.stop() }
   let view = HStack(spacing: 20) {
-    ForEach([true, false], id: \.self) { glass in
-      LockScreenPlayerView(player: player, useGlass: glass, togglePlayback: {})
-        .frame(width: 380, height: 164)
+    ForEach(LockScreenCardAppearance.allCases, id: \.self) { appearance in
+      LockScreenPlayerView(
+        player: player, settings: settings, outputs: outputs, accessories: accessories, audio: audio,
+        appearance: appearance, canPerformAccessoryAction: { false }, perform: { _ in })
+        .frame(width: 380, height: 148)
     }
   }.padding(20).background(Color.gray)
   let host = NSHostingView(rootView: view)
-  let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 820, height: 204),
+  let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1220, height: 204),
     styleMask: [.borderless], backing: .buffered, defer: false)
   window.isReleasedWhenClosed = false
   defer { window.close() }
@@ -368,4 +376,32 @@ func compactLockCardRendersGlassAndFrostedWithoutStartingAnotherMediaSession() a
   try presenter.hide()
   #expect(fixture.calls.filter { $0 == "destroy" }.count == 2)
   #expect(fixture.calls.filter { $0 == "conceal" }.count == 1)
+}
+
+
+@Test @MainActor func backdropUsesScreenLockSpaceAndCleansUpIndependently() throws {
+  let card = SkyLightFixture()
+  let backdrop = SkyLightFixture()
+  backdrop.expectedLevel = 300
+  let cardPresenter = SkyLightLockScreenPresenter(functions: card.functions)
+  let backdropPresenter = SkyLightLockScreenPresenter(
+    functions: backdrop.functions, absoluteLevel: 300)
+  try cardPresenter.place(window: 123)
+  try backdropPresenter.place(window: 123)
+  try backdropPresenter.hide(window: 123)
+  #expect(!card.calls.contains("hide"))
+  #expect(backdrop.calls.suffix(3) == ["conceal", "hide", "destroy"])
+  try cardPresenter.hide(window: 123)
+}
+
+@Test func expandedPlayerGeometryMatchesVisibleCardAndCover() {
+  let screen = CGRect(x: -1470, y: 0, width: 1470, height: 956)
+  let compact = LockScreenGeometry.playerFrame(screen: screen)
+  let player = LockScreenGeometry.expandedPlayerSize(compact: compact.size, side: 400)
+  let panel = LockScreenGeometry.artworkFrame(screen: screen, side: 400)
+  #expect(player.width == 280)
+  #expect(player.height == 128)
+  #expect(panel.height == player.height + LockScreenGeometry.artworkSpacing + 400)
+  #expect(screen.contains(panel))
+  #expect(LockScreenGeometry.expandedPlayerSize(compact: compact.size, side: 0) == compact.size)
 }

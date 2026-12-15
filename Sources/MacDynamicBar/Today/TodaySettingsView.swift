@@ -5,11 +5,6 @@ struct TodaySettingsView: View {
   @ObservedObject var today: TodayServices
   var body: some View {
     VStack(alignment: .leading, spacing: 20) {
-      Text("Your day in the island").font(.headline)
-      Text(
-        "Enable each service independently. Enabling it does not request access; use Connect to authorize Minnow. Today remains available when music is paused or Media is disabled."
-      )
-      .foregroundStyle(.secondary)
       GroupBox {
         VStack(alignment: .leading, spacing: 10) {
           Toggle("Calendar", isOn: $settings.calendarEnabled)
@@ -44,16 +39,8 @@ struct TodaySettingsView: View {
             .disabled(!settings.remindersEnabled)
         }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
       }
-      Text(
-        "Selecting None shows no content. Saved selections are retained when a service is disabled or a list is temporarily unavailable."
-      )
-      .font(.caption).foregroundStyle(.secondary)
-      Toggle("Show Calendar on Lock Screen", isOn: $settings.lockCalendar)
-      Toggle("Show Reminders on Lock Screen", isOn: $settings.lockReminders)
-      Text(
-        "Personal calendar titles and reminder counts stay hidden while locked unless the corresponding switch is enabled."
-      )
-      .font(.caption).foregroundStyle(.secondary)
+      ComingSoonToggle("Show Calendar on Lock Screen")
+      ComingSoonToggle("Show Reminders on Lock Screen")
     }
   }
   private func sources(_ sources: [TodaySource], selection: Binding<TodaySelection>) -> some View {
