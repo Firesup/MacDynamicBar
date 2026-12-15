@@ -286,38 +286,52 @@ struct PlayerActionButton: View {
   @ObservedObject var accessories: PlayerAccessories
   @ObservedObject var settings: MinnowSettings
   var songColor: Color = .pink
+  var lockScreenAuthorization: (() -> Bool)? = nil
   private var action: PlayerAction { settings.leftAction }
+  private var isOnLockScreen: Bool { lockScreenAuthorization != nil }
+  private var canUse: Bool {
+    accessories.canUse(action)
+  }
+
   var body: some View {
-    Button {
-      accessories.perform(action)
-    } label: {
-      Image(systemName: accessories.symbol(for: action))
-        .font(.system(size: 18, weight: .semibold))
-        .foregroundStyle(
-          accessories.active(action)
-            ? (settings.heartSongColor && action == .like ? songColor : Color.pink) : Color.white
-        )
-        .frame(width: 36, height: 40).contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .disabled(!accessories.canUse(action))
-    .opacity(accessories.canUse(action) ? 1 : 0.35)
-    .help(accessories.help(for: action))
-    .accessibilityLabel(action.title)
-    .accessibilityValue(accessories.active(action) ? "On" : "Off")
-    .contextMenu {
-      ForEach(PlayerAction.allCases) { option in
-        Button {
-          settings.leftAction = option
-        } label: {
-          if action == option {
-            Label(option.title, systemImage: "checkmark")
-          } else {
-            Text(option.title)
+    if isOnLockScreen {
+      button
+    } else {
+      button.help(accessories.help(for: action)).contextMenu {
+        ForEach(PlayerAction.allCases) { option in
+          Button {
+            settings.leftAction = option
+          } label: {
+            if action == option {
+              Label(option.title, systemImage: "checkmark")
+            } else {
+              Text(option.title)
+            }
           }
         }
       }
     }
+  }
+
+  private var button: some View {
+    Button {
+      guard lockScreenAuthorization?() ?? true else { return }
+      accessories.perform(action)
+    } label: {
+      Image(systemName: accessories.symbol(for: action))
+        .font(.system(size: 20, weight: isOnLockScreen ? .bold : .semibold))
+        .foregroundStyle(
+          accessories.active(action)
+            ? (settings.heartSongColor && action == .like ? songColor : Color.pink) : Color.white
+        )
+        .frame(width: isOnLockScreen ? 44 : 36, height: isOnLockScreen ? 44 : 40)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .disabled(!canUse)
+    .opacity(canUse ? 1 : 0.35)
+    .accessibilityLabel(action.title)
+    .accessibilityValue(accessories.active(action) ? "On" : "Off")
   }
 }
 

@@ -23,7 +23,7 @@ struct IslandPopupView: View {
         Text(popup.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
           .minimumScaleFactor(
             0.8)
-        Text(popup.subtitle).font(.system(size: 12, weight: .semibold))
+        Text(popup.subtitle).font(.system(size: 12, weight: .regular))
           .foregroundStyle(contrast.secondary).lineLimit(2).fixedSize(
             horizontal: false, vertical: true)
         if popup.kind == .hud, let percentage = popup.percentage {

@@ -15,22 +15,73 @@ struct SettingsCard<Content: View>: View {
 struct SettingsGroup<Content: View>: View {
   let title: String
   let caption: String?
+  let comingSoon: Bool
   let content: Content
-  init(_ title: String, caption: String? = nil, @ViewBuilder content: () -> Content) {
+  init(
+    _ title: String, caption: String? = nil, comingSoon: Bool = false,
+    @ViewBuilder content: () -> Content
+  ) {
     self.title = title
     self.caption = caption
+    self.comingSoon = comingSoon
     self.content = content()
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 9) {
-      Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).padding(
-        .leading, 8)
+      HStack(spacing: 6) {
+        Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+        if comingSoon { ComingSoonBadge() }
+      }.padding(.leading, 8)
       SettingsCard { content }
-      if let caption {
+        .disabled(comingSoon).opacity(comingSoon ? 0.5 : 1)
+      if let caption, !comingSoon {
         Text(caption).font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 8)
           .fixedSize(horizontal: false, vertical: true)
       }
     }
+  }
+}
+
+struct ComingSoonBadge: View {
+  var body: some View {
+    Text("Coming Soon").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+      .padding(.horizontal, 7).padding(.vertical, 2)
+      .background(.white.opacity(0.1), in: Capsule())
+      .accessibilityLabel("Coming soon")
+  }
+}
+
+/// An unfinished switch: always off, dimmed, not interactive.
+struct ComingSoonToggle: View {
+  let title: String
+  init(_ title: String) { self.title = title }
+  var body: some View {
+    Toggle(isOn: .constant(false)) {
+      HStack(spacing: 6) {
+        Text(title)
+        ComingSoonBadge()
+      }
+    }.disabled(true).opacity(0.5)
+  }
+}
+
+/// A System Settings-style rounded tile: white glyph on a colour gradient.
+struct SettingsIconTile: View {
+  let symbol: String
+  let color: Color
+  var size: CGFloat = 26
+  var body: some View {
+    Image(systemName: symbol)
+      .font(.system(size: size * 0.5, weight: .semibold)).foregroundStyle(.white)
+      .frame(width: size, height: size)
+      .background(
+        LinearGradient(colors: [color.opacity(0.85), color], startPoint: .top, endPoint: .bottom),
+        in: RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
+      .overlay(
+        RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+          .strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
+      .shadow(color: color.opacity(0.35), radius: 3, y: 1)
+      .accessibilityHidden(true)
   }
 }
 
