@@ -70,7 +70,7 @@ import SwiftUI
     }
   }
 
-  static func format(_ seconds: TimeInterval) -> String {
+  nonisolated static func format(_ seconds: TimeInterval) -> String {
     let total = max(0, Int(seconds.rounded(.up)))
     let (h, m, s) = (total / 3600, total / 60 % 60, total % 60)
     return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
