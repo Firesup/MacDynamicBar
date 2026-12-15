@@ -238,8 +238,13 @@ struct LockSessionSnapshot {
     }) ?? NSScreen.screens.first else { return }
     if panel == nil {
       let frame = LockScreenGeometry.playerFrame(screen: screen.frame)
+      // The window is created at its expanded size and never resized: resizing it
+      // mid-animation drew the card square for a moment. Hit-testing limits input
+      // to the visible card and cover.
+      let fullFrame = LockScreenGeometry.artworkFrame(
+        screen: screen.frame, side: LockScreenGeometry.artworkSideLimit(screen: screen.frame))
       let created = LockMediaPanel(
-        contentRect: frame, styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
+        contentRect: fullFrame, styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
         backing: .buffered, defer: false)
       created.isReleasedWhenClosed = false
       created.canBecomeVisibleWithoutLogin = true
@@ -274,12 +279,13 @@ struct LockSessionSnapshot {
           self.updateArtworkBackdrop(artwork, screen: screenFrame, below: created)
         }))
       hosting.sizingOptions = []
-      hosting.frame = CGRect(origin: .zero, size: frame.size)
+      hosting.frame = CGRect(origin: .zero, size: fullFrame.size)
       hosting.autoresizingMask = [.width, .height]
+      hosting.acceptsPoint = Self.hitRegion(width: fullFrame.width, compact: frame.size, side: 0)
       created.contentView = hosting
       panel = created
       placementDeadline = .now.addingTimeInterval(2)
-      logger.info("panel created window=\(created.windowNumber) frame=\(NSStringFromRect(frame), privacy: .public) locked=\(observed.locked == true)")
+      logger.info("panel created window=\(created.windowNumber) frame=\(NSStringFromRect(fullFrame), privacy: .public) locked=\(observed.locked == true)")
     }
     if placed, !repairPlacement, Date.now.timeIntervalSince(lastPlacement) < 5 {
       if backdropPlacementDeadline != nil { placeArtworkBackdrop() }
@@ -359,19 +365,20 @@ struct LockSessionSnapshot {
   }
 
   private func resizeArtworkPanel(_ panel: LockMediaPanel, screen: CGRect, side: CGFloat) {
-    guard panel === self.panel, allowsArtworkInteraction else { return }
+    guard panel === self.panel, allowsArtworkInteraction,
+      let hosting = panel.contentView as? LockCardHostingView<LockScreenArtworkScene> else { return }
     let compact = LockScreenGeometry.playerFrame(screen: screen)
-    let expanded = LockScreenGeometry.artworkFrame(screen: screen, side: side)
-    if let hosting = panel.contentView as? LockCardHostingView<LockScreenArtworkScene> {
-      let player = LockScreenGeometry.expandedPlayerSize(compact: compact.size, side: side)
-      let card = CGRect(x: (expanded.width - player.width) / 2, y: 0,
-                        width: player.width, height: player.height)
-      let cover = CGRect(x: (expanded.width - side) / 2,
-                         y: player.height + LockScreenGeometry.artworkSpacing,
-                         width: side, height: side)
-      hosting.acceptsPoint = { card.contains($0) || cover.contains($0) }
-    }
-    if panel.frame != expanded { panel.setFrame(expanded, display: true) }
+    hosting.acceptsPoint = Self.hitRegion(width: panel.frame.width, compact: compact.size, side: side)
+  }
+
+  /// The card (bottom centre) and, when expanded, the cover above it, in the
+  /// full-size window's bottom-left coordinates.
+  private static func hitRegion(width: CGFloat, compact: CGSize, side: CGFloat) -> (CGPoint) -> Bool {
+    let player = LockScreenGeometry.expandedPlayerSize(compact: compact, side: side)
+    let card = CGRect(x: (width - player.width) / 2, y: 0, width: player.width, height: player.height)
+    let cover = CGRect(x: (width - side) / 2, y: player.height + LockScreenGeometry.artworkSpacing,
+                       width: side, height: side)
+    return { card.contains($0) || (side > 0 && cover.contains($0)) }
   }
 
   private func updateArtworkBackdrop(_ artwork: NSImage?, screen: CGRect, below card: LockMediaPanel) {
@@ -511,7 +518,13 @@ struct LockSessionSnapshot {
         }
       }
       #endif
-      backdrop.alphaValue = 1
+      if backdrop.alphaValue < 1 {
+        NSAnimationContext.runAnimationGroup { context in
+          context.duration = 0.4
+          context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+          backdrop.animator().alphaValue = 1
+        }
+      }
       backdropPlacementDeadline = nil
     } catch {
       if let error = error as? LockScreenPresentationError, error.retryable,
@@ -583,13 +596,21 @@ struct LockSessionSnapshot {
       return
     }
     let window = backdrop.windowNumber
-    backdrop.alphaValue = 0
-    backdrop.orderOut(nil)
-    do { try backdropPresenter?.hide(window: window) } catch {
-      logger.error("artwork backdrop cleanup: \(String(describing: error), privacy: .public)")
-    }
-    backdrop.close()
     artworkBackdrop = nil
+    // Fade out alongside the cover shrinking back, then remove the window.
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = backdrop.alphaValue > 0 ? 0.35 : 0
+      context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+      backdrop.animator().alphaValue = 0
+    } completionHandler: { [weak self] in
+      MainActor.assumeIsolated {
+        backdrop.orderOut(nil)
+        do { try self?.backdropPresenter?.hide(window: window) } catch {
+          self?.logger.error("artwork backdrop cleanup: \(String(describing: error), privacy: .public)")
+        }
+        backdrop.close()
+      }
+    }
     #if DEBUG
     // Sweep mode: rebuild the space at the next level on the next expansion.
     if probeSetting == "sweep" {

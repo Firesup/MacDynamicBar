@@ -157,13 +157,15 @@ struct LockScreenArtworkScene: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Collapse album artwork")
-        .transition(reduceMotion ? .opacity : .scale(scale: 0.94, anchor: .bottom).combined(with: .opacity))
+        .transition(reduceMotion ? .opacity : coverTransition(side: side, cardWidth: playerSize.width))
       }
       playerCard(showThumbnail: side == 0)
         .frame(width: playerSize.width, height: playerSize.height)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-    .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeInOut(duration: 0.25), value: side)
+    .animation(
+      reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.5, dampingFraction: 0.86),
+      value: side)
     .onChange(of: side, initial: true) { _, size in resize(size) }
     .onChange(of: backdrop.map(ObjectIdentifier.init), initial: true) { _, _ in
       showBackdrop(backdrop)
@@ -186,6 +188,16 @@ struct LockScreenArtworkScene: View {
       content.onExpandArtwork = { toggle() }
     }
     return content
+  }
+
+  /// Scales the cover down into the card's thumbnail slot (and back out), so its
+  /// rounded corners shrink with it rather than being cut square by the card.
+  private func coverTransition(side: CGFloat, cardWidth: CGFloat) -> AnyTransition {
+    // Thumbnail centre, in the cover's own unit space: the card sits below the
+    // cover, centred, with its 48 pt thumbnail inset 16 pt and 12 pt.
+    let x = ((side - cardWidth) / 2 + 16 + 24) / side
+    let y = (side + LockScreenGeometry.artworkSpacing + 12 + 24) / side
+    return .scale(scale: 48 / side, anchor: UnitPoint(x: x, y: y)).combined(with: .opacity)
   }
 
   private func toggle() {

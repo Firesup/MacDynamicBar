@@ -423,7 +423,9 @@ struct AudioOutputList: View {
             }.buttonStyle(.plain)
           }
         }
-      }.frame(maxHeight: 220)
+      }
+      // Grows a row at a time, scrolling only past six outputs.
+      .frame(height: min(220, CGFloat(outputs.devices.count) * 38))
       if outputs.devices.isEmpty { Text("No connected outputs found").foregroundStyle(.secondary) }
       if let error = outputs.error { Text(error).font(.caption).foregroundStyle(.red) }
     }.padding(14).frame(width: 280).onAppear { outputs.reload() }

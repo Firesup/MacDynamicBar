@@ -68,8 +68,10 @@ struct OutputPickerButton: NSViewRepresentable {
       guard !popover.isShown, let anchor, anchor.window != nil else { return }
       let root = AudioOutputList(outputs: parent.outputs) { [weak self] in self?.close() }
         .preferredColorScheme(.dark)
-      popover.contentViewController = NSHostingController(rootView: root)
-      popover.contentSize = NSSize(width: 280, height: 280)
+      let host = NSHostingController(rootView: root)
+      // The popover follows the list's height as outputs come and go.
+      host.sizingOptions = .preferredContentSize
+      popover.contentViewController = host
       popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
     }
     func close() {

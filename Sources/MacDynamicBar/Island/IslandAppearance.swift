@@ -3,28 +3,15 @@ import SwiftUI
 // MARK: - Island Appearance Layout
 
 enum IslandAppearanceLayout: String, CaseIterable, Identifiable {
-  case standard, glassInset, softGradient
+  // Clear Glass took Glass Inset's place and keeps its stored value.
+  case standard, clearGlass = "glassInset", softGradient
   var id: String { rawValue }
   var title: String {
     switch self {
     case .standard: "Standard"
-    case .glassInset: "Glass Inset"
+    case .clearGlass: "Clear Glass"
     case .softGradient: "Soft Gradient"
     }
-  }
-}
-
-/// AppKit coordinates inside the surface run from the bottom left.
-/// Keep a solid camera header and ten-point outer frame during resizing.
-struct InsetGlassGeometry {
-  static func frame(size: CGSize, headerHeight: CGFloat, sideInset: CGFloat = 10) -> CGRect {
-    let width = size.width - sideInset * 2
-    let height = size.height - headerHeight - 18
-    guard width > 0, height > 0 else { return .zero }
-    return CGRect(x: sideInset, y: 10, width: width, height: height)
-  }
-  static func cornerRadius(for frame: CGRect) -> CGFloat {
-    min(22, frame.width / 2, frame.height / 2)
   }
 }
 

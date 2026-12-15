@@ -261,18 +261,32 @@ struct LockScreenArtworkBackdrop: View {
     .allowsHitTesting(false)
     .task {
       while !Task.isCancelled {
-        // Any HID input in the last 8 s: the native login UI is showing.
+        // Any HID input in the last 3 s: the native login UI is showing.
         let idle = CGEventSource.secondsSinceLastEventType(
           .hidSystemState, eventType: CGEventType(rawValue: ~0)!)
-        if (idle < 8) != showsLogin {
-          withAnimation(.easeInOut(duration: 0.35)) { showsLogin = idle < 8 }
+        if (idle < 3) != showsLogin {
+          withAnimation(.easeInOut(duration: 0.35)) { showsLogin = idle < 3 }
         }
         try? await Task.sleep(for: .milliseconds(250))
       }
     }
     .task(id: identity) {
       LockScreenGlassSource.shared.expanded = true
-      if #available(macOS 15, *), meshColors.count == 12 { return }
+      if #available(macOS 15, *), meshColors.count == 12 {
+        // The card's clear-glass lens refracts a snapshot of the mesh; refresh it
+        // every 2 s so it keeps up with the slow drift.
+        let size = NSScreen.main?.frame.size ?? CGSize(width: 1470, height: 956)
+        while !Task.isCancelled {
+          let snapshot = ZStack {
+            palette.dark.color
+            LockScreenCoverMesh(colors: meshColors, time: Date.now.timeIntervalSinceReferenceDate)
+          }.frame(width: size.width, height: size.height)
+          LockScreenGlassSource.shared.backdrop = ImageRenderer(content: snapshot).cgImage
+          if reduceMotion { return }
+          try? await Task.sleep(for: .seconds(2))
+        }
+        return
+      }
       guard let artwork, rendered?.identity != identity else { return }
       let frame = NSScreen.main?.frame.size ?? CGSize(width: 16, height: 10)
       let aspect = frame.width / max(1, frame.height)
@@ -281,6 +295,7 @@ struct LockScreenArtworkBackdrop: View {
       }.value
       guard !Task.isCancelled, let image else { return }
       rendered = (identity, image)
+      LockScreenGlassSource.shared.backdrop = image
     }
   }
 }

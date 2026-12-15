@@ -86,10 +86,6 @@ import Testing
   let compact = IslandShapeGeometry.path(
     size: CGSize(width: 232, height: 38), radius: 14, shape: .notch, expansion: 0)
   #expect(compact.contains(CGPoint(x: 8, y: 37.9)))
-  let shoulder = IslandShapeGeometry.shoulder(size: size, expansion: 1)
-  let glass = InsetGlassGeometry.frame(size: size, headerHeight: 38, sideInset: 10 + shoulder)
-  #expect(glass.minX - shoulder == 10)
-  #expect(size.width - shoulder - glass.maxX == 10)
 }
 
 @Test @MainActor func appearanceShapeAndGradientPersistWithoutChangingDefaults() throws {

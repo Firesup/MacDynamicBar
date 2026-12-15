@@ -14,16 +14,17 @@ import SwiftUI
 final class LockScreenGlassSource {
   static let shared = LockScreenGlassSource()
 
-  /// While the album backdrop is up, the card sits directly over Minnow's own
-  /// live backdrop window, so the system glass shows it through unaided.
-  var expanded = false
+  /// While the album backdrop is up, the lens refracts a snapshot of it
+  /// instead of the wallpaper it covers.
+  var expanded = false { didSet { if !expanded { backdrop = nil } } }
+  var backdrop: CGImage?
   private(set) var wallpaper: CGImage?
   private var wallpaperURL: URL?
   private var screen: NSScreen?
   private var generation = 0
   private var poll: Timer?
 
-  var current: CGImage? { expanded ? nil : wallpaper }
+  var current: CGImage? { expanded ? backdrop : wallpaper }
   /// No wallpaper could be captured or read: the card paints a cover-based fallback.
   var missing: Bool { !expanded && wallpaper == nil }
 
@@ -174,10 +175,14 @@ struct LockScreenRippleGlass: View {
           Image(decorative: refracted.image, scale: placement?.scale ?? 2)
             .resizable()
             .frame(width: geometry.size.width, height: geometry.size.height)
+            // Crossfade each new refraction (resize, expand, collapse) instead of snapping.
+            .id(refracted.key)
+            .transition(.opacity)
           // Dims the refracted scene enough for white text, as in the reference.
           Color.black.opacity(0.06)
         }
       }
+      .animation(.easeInOut(duration: 0.35), value: refracted?.key)
       .task(id: renderKey(size: geometry.size)) { await render(size: geometry.size) }
     }
     .overlay {

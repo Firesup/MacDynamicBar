@@ -13,9 +13,9 @@ import Testing
   defaults.set(0.65, forKey: "islandBackgroundOpacity")
   let settings = MinnowSettings(defaults: defaults)
   #expect(settings.appearanceLayout == .standard)
-  settings.appearanceLayout = .glassInset
+  settings.appearanceLayout = .clearGlass
   let restored = MinnowSettings(defaults: defaults)
-  #expect(restored.appearanceLayout == .glassInset)
+  #expect(restored.appearanceLayout == .clearGlass)
   restored.appearanceLayout = .standard
   #expect(restored.glass)
   #expect(restored.backgroundBlur)
@@ -24,25 +24,6 @@ import Testing
   #expect(MinnowSettings(defaults: defaults).appearanceLayout == .standard)
   defaults.set("unknown-future-layout", forKey: "islandAppearanceLayout")
   #expect(MinnowSettings(defaults: defaults).appearanceLayout == .standard)
-}
-
-@Test func insetGlassLeavesCameraAndCompactWingsOpaque() {
-  for width: CGFloat in [212, 340, 400, 600] {
-    let header: CGFloat = 38
-    #expect(
-      InsetGlassGeometry.frame(size: CGSize(width: width, height: header), headerHeight: header)
-        .isEmpty)
-    #expect(
-      InsetGlassGeometry.frame(size: CGSize(width: width, height: header + 8), headerHeight: header)
-        .isEmpty)
-    let size = CGSize(width: width, height: header + 174)
-    let inset = InsetGlassGeometry.frame(size: size, headerHeight: header)
-    #expect(CGRect(origin: .zero, size: size).contains(inset))
-    #expect(inset.minX == 10)
-    #expect(size.width - inset.maxX == 10)
-    #expect(inset.minY == 10)
-    #expect(size.height - inset.maxY == header + 8)
-  }
 }
 
 @Test @MainActor func preferencesPersistAndChangeSizing() throws {

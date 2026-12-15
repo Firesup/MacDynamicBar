@@ -425,10 +425,16 @@ struct MinnowSettingsView: View {
               location: 1),
           ], startPoint: .top, endPoint: .bottom))
     }
+    if settings.appearanceLayout == .clearGlass {
+      return AnyShapeStyle(
+        LinearGradient(
+          stops: [
+            .init(color: .black, location: 0), .init(color: .black, location: 0.3),
+            .init(color: .white.opacity(0.06), location: 0.55),
+          ], startPoint: .top, endPoint: .bottom))
+    }
     return AnyShapeStyle(
-      settings.appearanceLayout == .glassInset
-        ? Color.black
-        : (settings.glass || settings.backgroundBlur
+      (settings.glass || settings.backgroundBlur
           ? Color.white.opacity(0.09) : Color.black.opacity(settings.opacity)))
   }
 
@@ -437,16 +443,6 @@ struct MinnowSettingsView: View {
       VStack(spacing: 14) {
         IslandPreviewOutline(shape: settings.islandShape)
           .fill(appearancePreviewFill)
-          .overlay {
-            if settings.appearanceLayout == .glassInset {
-              RoundedRectangle(cornerRadius: 17)
-                .fill(.ultraThinMaterial)
-                .overlay(
-                  RoundedRectangle(cornerRadius: 17).stroke(.white.opacity(0.18), lineWidth: 0.75)
-                )
-                .padding(8)
-            }
-          }
           .overlay {
             HStack(spacing: 16) {
               Image(systemName: "music.note").font(.title2).foregroundStyle(.pink)
@@ -488,7 +484,7 @@ struct MinnowSettingsView: View {
           }.font(.caption).foregroundStyle(.secondary)
         } else {
           SettingsSlider(
-            title: settings.appearanceLayout == .glassInset || settings.glass
+            title: settings.appearanceLayout == .clearGlass || settings.glass
               ? "Glass Tint" : "Background Opacity",
             value: $settings.opacity, range: 0.35...1, suffix: "%", multiplier: 100)
           HStack {

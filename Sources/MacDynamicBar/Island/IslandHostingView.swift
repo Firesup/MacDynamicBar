@@ -68,8 +68,10 @@ final class IslandHostingView: NSView {
   private let surface = NSView()
   private let backdrop: NSView
   private let blurBackdrop = NSVisualEffectView(frame: .zero)
-  private let blackShell = CAShapeLayer()
-  private let insetFinish = NSView()
+  /// The clear-glass layout's refracted wallpaper.
+  private let lensLayer = CALayer()
+  private var lensKey: String?
+  private var lensTask: Task<Void, Never>?
   private var appearanceLayout: IslandAppearanceLayout = .standard
   private var usesGlass = false
   private var usesBlur = false
@@ -92,6 +94,7 @@ final class IslandHostingView: NSView {
       backdrop = blur
     }
     super.init(frame: .zero)
+    observeWallpaper()
     registerForDraggedTypes([.fileURL])
     updateSurfaceAppearance()
     accessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -111,11 +114,10 @@ final class IslandHostingView: NSView {
     gradientSurface.startPoint = CGPoint(x: 0.5, y: 1)
     gradientSurface.endPoint = CGPoint(x: 0.5, y: 0)
     gradientSurface.locations = [0, 0.3, 1]
+    lensLayer.contentsGravity = .resize
+    lensLayer.isHidden = true
+    surface.layer?.addSublayer(lensLayer)
     surface.layer?.addSublayer(gradientSurface)
-    blackShell.fillColor = NSColor.black.cgColor
-    blackShell.fillRule = .evenOdd
-    blackShell.isHidden = true
-    surface.layer?.addSublayer(blackShell)
     backdrop.isHidden = true
     host.sizingOptions = []
     host.wantsLayer = true
@@ -126,12 +128,6 @@ final class IslandHostingView: NSView {
     blurBackdrop.isHidden = true
     surface.addSubview(blurBackdrop)
     surface.addSubview(backdrop)
-    insetFinish.wantsLayer = true
-    insetFinish.isHidden = true
-    insetFinish.layer?.borderWidth = 0.75
-    insetFinish.layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
-    insetFinish.layer?.masksToBounds = true
-    surface.addSubview(insetFinish)
     surface.addSubview(host)
     addSubview(surface)
   }
@@ -159,6 +155,9 @@ final class IslandHostingView: NSView {
     backgroundOpacity = opacity
     self.gradientVisibility = gradientVisibility
     self.headerHeight = headerHeight
+    if layout == .clearGlass, let screen = window?.screen {
+      LockScreenGlassSource.shared.loadWallpaper(for: screen)
+    }
     applySurface()
   }
 
@@ -303,12 +302,10 @@ final class IslandHostingView: NSView {
     surface.frame = surfaceRect
     host.frame = CGRect(origin: .zero, size: size)
     let whole = CGRect(origin: .zero, size: size)
-    blackShell.frame = whole
     gradientSurface.frame = whole
     gradientSurface.isHidden = appearanceLayout != .softGradient
+    lensLayer.isHidden = true
     if appearanceLayout == .softGradient {
-      blackShell.isHidden = true
-      insetFinish.isHidden = true
       backdrop.isHidden = true
       blurBackdrop.isHidden = true
       surface.layer?.backgroundColor = NSColor.clear.cgColor
@@ -323,51 +320,30 @@ final class IslandHostingView: NSView {
         NSColor.black.cgColor, NSColor.black.withAlphaComponent(lowerAlpha).cgColor,
       ]
     } else if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
-      blackShell.isHidden = true
-      insetFinish.isHidden = true
       backdrop.isHidden = true
       blurBackdrop.isHidden = true
       surface.layer?.backgroundColor = NSColor.black.cgColor
-    } else if appearanceLayout == .glassInset {
-      // The shell has a real cutout. An opaque black backing behind the
-      // glass would prevent the inset from sampling the wallpaper.
-      let shoulder =
-        surfaceShape == .notch
-        ? IslandShapeGeometry.shoulder(size: size, expansion: max(0.55, expansionSpring.value)) : 0
-      let inset = InsetGlassGeometry.frame(
-        size: size, headerHeight: headerHeight, sideInset: 10 + shoulder)
-      let innerRadius = InsetGlassGeometry.cornerRadius(for: inset)
-      let shellPath = CGMutablePath()
-      shellPath.addRect(whole)
-      if !inset.isEmpty {
-        shellPath.addRoundedRect(in: inset, cornerWidth: innerRadius, cornerHeight: innerRadius)
-      }
-      blackShell.path = shellPath
-      blackShell.isHidden = false
+    } else if appearanceLayout == .clearGlass {
+      // Black through the camera header, then the lock screen's clear-glass lens.
+      backdrop.isHidden = true
       surface.layer?.backgroundColor = NSColor.clear.cgColor
-      backdrop.frame = inset
-      backdrop.isHidden = inset.isEmpty
-      backdrop.alphaValue = 1
-      blurBackdrop.isHidden = true
-      insetFinish.frame = inset
-      insetFinish.isHidden = inset.isEmpty
-      insetFinish.layer?.cornerRadius = innerRadius
-      insetFinish.layer?.backgroundColor =
-        NSColor.black.withAlphaComponent(
-          0.08 + backgroundOpacity * 0.20
-        ).cgColor
-      if #available(macOS 26.0, *), let glass = backdrop as? NSGlassEffectView {
-        glass.cornerRadius = innerRadius
-        glass.style = .regular
-        glass.tintColor = NSColor.black.withAlphaComponent(0.12 + backgroundOpacity * 0.28)
-      } else {
-        backdrop.wantsLayer = true
-        backdrop.layer?.cornerRadius = innerRadius
-        backdrop.layer?.masksToBounds = true
-      }
+      gradientSurface.isHidden = false
+      let headerStop = min(0.95, headerHeight / max(1, size.height))
+      gradientSurface.locations = [
+        0, NSNumber(value: Double(headerStop)), NSNumber(value: Double(min(1, headerStop + 0.22))),
+      ]
+      gradientSurface.colors = [
+        NSColor.black.cgColor, NSColor.black.cgColor,
+        // Mostly transparent, as on the lock-screen card; the tint slider adds a little.
+        NSColor.black.withAlphaComponent(0.04 + (backgroundOpacity - 0.35) * 0.15).cgColor,
+      ]
+      lensLayer.frame = whole
+      lensLayer.isHidden = false
+      // Without a wallpaper to refract, fall back to the system blur.
+      blurBackdrop.isHidden = LockScreenGlassSource.shared.wallpaper != nil
+      blurBackdrop.alphaValue = 1
+      updateLens(size: size)
     } else {
-      blackShell.isHidden = true
-      insetFinish.isHidden = true
       backdrop.frame = whole
       backdrop.isHidden = !usesGlass
       backdrop.alphaValue = backgroundOpacity
@@ -389,5 +365,45 @@ final class IslandHostingView: NSView {
     surfaceMask.path = surfacePath
     CATransaction.commit()
     regionChanged?()
+  }
+
+  /// Refracts the wallpaper behind the expanded island, as the lock-screen
+  /// card does. Rendered once the island settles; the layer stretches the last
+  /// image while it animates.
+  /// The wallpaper loads asynchronously; redraw the surface once it arrives so the
+  /// lens replaces the blur fallback.
+  private func observeWallpaper() {
+    withObservationTracking {
+      _ = LockScreenGlassSource.shared.wallpaper
+    } onChange: { [weak self] in
+      Task { @MainActor in
+        guard let self else { return }
+        self.lastSurfaceKey = nil
+        self.applySurface()
+        self.observeWallpaper()
+      }
+    }
+  }
+
+  private func updateLens(size: CGSize) {
+    guard expansionSpring.value > 0.99, let window, let screen = window.screen else { return }
+    let source = LockScreenGlassSource.shared
+    source.loadWallpaper(for: screen)
+    guard let wallpaper = source.wallpaper else { return }
+    let rect = window.convertToScreen(surface.convert(CGRect(origin: .zero, size: size), to: nil))
+      .integral
+    let key = "\(ObjectIdentifier(wallpaper))|\(rect)"
+    guard key != lensKey else { return }
+    lensKey = key
+    let scale = screen.backingScaleFactor, frame = screen.frame
+    let pixels = CGSize(width: (rect.width * scale).rounded(), height: (rect.height * scale).rounded())
+    lensTask?.cancel()
+    lensTask = Task { [weak self] in
+      let image = await Task.detached(priority: .userInitiated) {
+        LockScreenRippleField.refract(wallpaper, card: rect, screen: frame, pixels: pixels)
+      }.value
+      guard !Task.isCancelled, let self, let image else { return }
+      self.lensLayer.contents = image
+    }
   }
 }

@@ -147,11 +147,10 @@ struct LockScreenPlayerView: View {
                 cardShape.fill(.regularMaterial).opacity(0.55)
               }
             case .clearGlass, .albumGlass:
-              if #available(macOS 26, *) {
-                Color.clear.glassEffect(.clear, in: cardShape).opacity(0.32)
-              } else {
-                cardShape.fill(.ultraThinMaterial).opacity(0.32)
-              }
+              // No system material: materials are drawn by a separate AppKit effect
+              // view whose rounded mask lags the card while it resizes, showing a
+              // square card for a moment. The lens below supplies the glass instead.
+              EmptyView()
             }
             if appearance == .clearGlass || appearance == .albumGlass {
               if LockScreenGlassSource.shared.missing, appearance == .clearGlass {
@@ -203,7 +202,8 @@ struct LockScreenPlayerView: View {
         Image(systemName: "music.note").font(.system(size: 24, weight: .medium))
           .frame(maxWidth: .infinity, maxHeight: .infinity).background(.white.opacity(0.12))
       }
-    }.frame(width: 48, height: 48).clipShape(RoundedRectangle(cornerRadius: 10))
+    }.frame(width: 48, height: 48)
+      .clipShape(RoundedRectangle(cornerRadius: 10))
   }
 
   private func timeLabel(_ seconds: TimeInterval) -> String {
