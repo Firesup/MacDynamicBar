@@ -30,6 +30,17 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case .musicScene: "moon.stars"
     }
   }
+  var color: Color {
+    switch self {
+    case .general: .gray
+    case .playback: .pink
+    case .today: .red
+    case .shelf: .blue
+    case .appearance: .purple
+    case .events: .orange
+    case .musicScene: .indigo
+    }
+  }
   var keywords: String {
     switch self {
     case .shelf: "files drag drop thumbnails bookmark airdrop share tray"
@@ -98,13 +109,8 @@ struct MinnowSettingsView: View {
     NavigationSplitView {
       VStack(spacing: 18) {
         HStack(spacing: 10) {
-          Image(systemName: "fish.fill").font(.title2).foregroundStyle(.white)
-            .frame(width: 38, height: 38)
-            .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-          VStack(alignment: .leading, spacing: 2) {
-            Text("Minnow").font(.headline)
-            Text("Make it yours").font(.caption).foregroundStyle(.secondary)
-          }
+          SettingsIconTile(symbol: "fish.fill", color: .teal, size: 36)
+          Text("Minnow").font(.headline)
           Spacer()
         }.padding(.top, 20)
         HStack {
@@ -121,14 +127,10 @@ struct MinnowSettingsView: View {
         }.padding(10).background(.white.opacity(0.06), in: Capsule())
         List(selection: $navigation.selected) {
           ForEach(pages) { item in
-            HStack(spacing: 12) {
-              Image(systemName: item.symbol)
-                .font(.system(size: 16, weight: .medium))
-                .frame(width: 34, height: 34)
-                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.10)))
-              Text(item.title).font(.system(size: 14, weight: .semibold))
-            }.padding(.vertical, 5).tag(item)
+            HStack(spacing: 10) {
+              SettingsIconTile(symbol: item.symbol, color: item.color)
+              Text(item.title).font(.system(size: 13, weight: .medium))
+            }.padding(.vertical, 3).tag(item)
           }
         }.listStyle(.sidebar).scrollContentBackground(.hidden)
         Spacer(minLength: 0)
@@ -138,8 +140,10 @@ struct MinnowSettingsView: View {
         .navigationSplitViewColumnWidth(min: 205, ideal: 220, max: 250)
     } detail: {
       VStack(alignment: .leading, spacing: 0) {
-        Label(page.title, systemImage: page.symbol)
-          .font(.system(size: 27, weight: .bold)).padding(.horizontal, 30).padding(.vertical, 24)
+        HStack(spacing: 12) {
+          SettingsIconTile(symbol: page.symbol, color: page.color, size: 34)
+          Text(page.title).font(.system(size: 26, weight: .bold))
+        }.padding(.horizontal, 30).padding(.vertical, 22)
         ScrollView {
           VStack(alignment: .leading, spacing: 24) {
             if pages.isEmpty {
@@ -160,7 +164,14 @@ struct MinnowSettingsView: View {
             .frame(maxWidth: .infinity)
         }
       }.frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor).opacity(0.9))
+        .background {
+          // A soft wash of the page's colour from the top, fading into the window.
+          ZStack(alignment: .top) {
+            Color(nsColor: .windowBackgroundColor).opacity(0.9)
+            LinearGradient(colors: [page.color.opacity(0.16), .clear], startPoint: .top, endPoint: .bottom)
+              .frame(height: 220)
+          }.ignoresSafeArea().animation(.easeInOut(duration: 0.3), value: page)
+        }
     }
     .preferredColorScheme(.dark)
     .tint(.blue)
@@ -190,11 +201,13 @@ struct MinnowSettingsView: View {
   private var general: some View {
     Group {
       VStack(spacing: 10) {
-        Image(systemName: "fish.fill").font(.system(size: 36, weight: .medium))
-          .frame(width: 78, height: 78).background(.white.opacity(0.07), in: Circle())
+        Image(systemName: "fish.fill").font(.system(size: 34, weight: .semibold)).foregroundStyle(.white)
+          .frame(width: 78, height: 78)
+          .background(
+            LinearGradient(colors: [.teal, .blue], startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: Circle())
+          .shadow(color: .teal.opacity(0.4), radius: 12, y: 4)
         Text("A little space for your music.").font(.title3.bold())
-        Text("Personalize the island, your displays, and everyday interactions.")
-          .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
       }.frame(maxWidth: .infinity).padding(.vertical, 10)
       SettingsCard {
         Toggle("Launch at Login", isOn: Binding(get: { login.enabled }, set: login.setEnabled))
@@ -207,7 +220,7 @@ struct MinnowSettingsView: View {
         if let error = login.error { note(error, color: .orange) }
         if !login.isBundled { note("Launch the bundled Minnow.app to enable launch at login.") }
       }
-      SettingsGroup("Display", caption: "Choose which screens show the island.") {
+      SettingsGroup("Display") {
         Picker(selection: displaySelection) {
           Text("Automatic · Built-in Preferred").tag("automatic")
           Text("All Displays").tag("all")
@@ -226,7 +239,7 @@ struct MinnowSettingsView: View {
       }
       SettingsGroup(
         "Visibility",
-        caption: "Reopen Minnow from Finder to reach Settings if you hide its menu bar icon."
+        caption: "With the menu bar icon hidden, reopen Minnow from Finder to reach Settings."
       ) {
         Toggle("Enable Island", isOn: $settings.islandEnabled)
         Divider()
@@ -235,10 +248,7 @@ struct MinnowSettingsView: View {
         Divider()
         Toggle("Menu Bar Icon", isOn: $settings.showMenuBar)
         Divider()
-        Toggle("Hide from Screen Capture", isOn: .constant(false)).disabled(true)
-        note(
-          "Unavailable: macOS no longer provides reliable window exclusion for modern screen recorders."
-        )
+        ComingSoonToggle("Hide from Screen Capture")
       }
       SettingsGroup("Behaviour") {
         Toggle("Haptic Touch", isOn: $settings.haptics)
@@ -247,10 +257,7 @@ struct MinnowSettingsView: View {
           settings.expandOnHover)
         Divider()
         Toggle("Expand on Hover", isOn: $settings.expandOnHover)
-        note(
-          "Slight expansion is on by default. Expand on Hover opens the full player instead and takes priority."
-        )
-        note("Click to pin the player open. Haptics require supported hardware.")
+        note("Expand on Hover overrides Slight Hover Expansion.")
       }
       SettingsCard {
         Button("Reset All Settings", role: .destructive) { confirmReset = true }
@@ -260,91 +267,59 @@ struct MinnowSettingsView: View {
   }
 
   private var musicSceneSettings: some View {
-    SettingsGroup(
-      "Lock Screen Player",
-      caption:
-        "Experimental player over the real macOS lockscreen. Native date/time and authentication remain handled by macOS. Enable, then lock your Mac to test."
-    ) {
-      Toggle("Lock Screen Player (Experimental)", isOn: $settings.lockScreenPlayer)
-      Picker("Card Appearance", selection: $settings.lockScreenCardAppearance) {
-        ForEach(LockScreenCardAppearance.allCases, id: \.self) { appearance in
-          Text(appearance.title).tag(appearance)
+    VStack(spacing: 20) {
+      SettingsGroup("Lock Screen Player", caption: "Lock your Mac to see it.") {
+        Toggle("Lock Screen Player", isOn: $settings.lockScreenPlayer)
+        Divider()
+        Picker("Card Appearance", selection: $settings.lockScreenCardAppearance) {
+          ForEach(LockScreenCardAppearance.allCases, id: \.self) { appearance in
+            Text(appearance.title).tag(appearance)
+          }
         }
+        LockScreenStatusView(controller: coordinator.lockScreen)
       }
-      LockScreenStatusView(controller: coordinator.lockScreen)
-      Toggle("Online Lyrics · LRCLIB", isOn: $settings.onlineLyrics)
-      note(
-        "Online lyrics sends the current track title, artist, album and duration to lrclib.net. The lockscreen panel does not replace authentication. Turn it off here to disable it."
-      )
-      LockWidgetSettings(widgets: coordinator.widgets, settings: settings)
-      Button("Open Music Scene Preview…") { coordinator.openMusicScene() }
-      note(
-        "Glass player, expandable album cover, shared playback controls, local synced LRC lyrics, clock and battery widgets."
-      )
-      Divider()
-      note(
-        "Weather requires a configured provider. Focus and AirPods battery widgets require verified data sources. No sample readings are presented as live data."
-      )
-      note(
-        "Spotify provides no public lyrics endpoint. Import an LRC file for the current track from the scene toolbar. Lyrics clear when the track changes."
-      )
-      note(
-        "This window never requests a password or imitates Touch ID. Use the standard macOS Lock Screen to secure your Mac."
-      )
+      SettingsGroup("Lyrics", comingSoon: true) {
+        Toggle("Lock Screen Lyrics", isOn: .constant(false))
+        Divider()
+        Button("Open Music Scene Preview…") {}
+      }
+      SettingsGroup("Widgets", comingSoon: true) {
+        Toggle("Mac Battery", isOn: .constant(false))
+        Divider()
+        Toggle("Weather", isOn: .constant(false))
+        Divider()
+        Toggle("Calendar", isOn: .constant(false))
+        Divider()
+        Toggle("Reminders", isOn: .constant(false))
+        Divider()
+        Toggle("Timer", isOn: .constant(false))
+      }
     }
   }
 
   private var events: some View {
     VStack(spacing: 20) {
-      SettingsGroup(
-        "AirPods",
-        caption:
-          "Apple-style connection popups for recognized AirPods, AirPods Pro, and AirPods Max. Bluetooth access may be requested by macOS."
-      ) {
+      SettingsGroup("AirPods") {
         Toggle("AirPods Connections", isOn: $settings.airPodsPopups)
         AirPodsMonitorStatus(monitor: coordinator.airPods)
         AirPodsConnectionsView(outputs: coordinator.session.outputs)
-        note(
-          "Shows connections to this Mac. Connecting does not necessarily select the device as audio output."
-        )
-        note(
-          "Live earbud and case battery reporting needs hardware validation. Connection popups do not invent battery values."
-        )
         Divider()
         Button("Preview AirPods Connection") { coordinator.preview(.airPods) }
       }
       SettingsGroup("System Feedback") {
-        note(
-          "Charging and low-battery alerts stay with macOS. Battery percentage is not a persistent island activity."
-        )
-        note(
-          "Volume changes appear in the island on outputs that expose Core Audio volume. Native macOS HUDs are not suppressed. Brightness key feedback is available experimentally on supported built-in displays. Native HUD suppression is not enabled."
-        )
-        Toggle("Brightness Key HUD (Experimental)", isOn: $settings.brightnessHUD)
+        Toggle("Brightness Key HUD", isOn: $settings.brightnessHUD)
         Button("Preview Volume HUD") { coordinator.preview(.hud) }
       }
-      SettingsGroup("Phone Calls (Experimental)") {
-        PhoneCallProbeView()
-        Button("Preview Incoming Call") { coordinator.preview(.phoneCall) }
+      SettingsGroup("Phone Calls", comingSoon: true) {
+        Toggle("Incoming Calls", isOn: .constant(false))
       }
-      SettingsGroup("Live Activities") {
-        Toggle("Show Activities", isOn: $settings.showActivities)
-        note(
-          "Music takes the main island while playing. Battery and charging are not persistent activities. External apps’ mirrored activities are not imported."
-        )
-        Button("Preview Activity (30 seconds)") { coordinator.previewActivity() }
+      SettingsGroup("Live Activities", comingSoon: true) {
+        Toggle("Show Activities", isOn: .constant(false))
       }
       SettingsGroup("Presentation") {
         SettingsSlider(
           title: "Collapse After", value: $settings.popupDuration, range: 1...10, suffix: "s")
         Button("Preview Notification") { coordinator.preview(.notification) }
-
-        note(
-          "Popups dismiss automatically and restore the previous player. Critical battery alerts take priority. Scrubbing and the audio-output picker defer incoming events."
-        )
-        note(
-          "Previews contain sample data. All popups and previews respect Enable Island, Hide in Fullscreen, display selection, and system Reduce Motion. Hidden events are discarded."
-        )
         Button("Dismiss Current Popup") { coordinator.popups.dismiss() }
       }
     }
@@ -355,8 +330,7 @@ struct MinnowSettingsView: View {
       SettingsCard { Toggle("Media Player", isOn: $settings.mediaEnabled) }
       SettingsGroup(
         "Source",
-        caption:
-          "Auto follows the player that most recently starts playing. Choose Music or Spotify to keep that source selected."
+        caption: "Auto follows whichever player started most recently."
       ) {
         HStack(spacing: 10) {
           ForEach(SourcePreference.allCases) { source in
@@ -366,9 +340,7 @@ struct MinnowSettingsView: View {
           }
         }
       }
-      SettingsGroup(
-        "Left Button", caption: "The right button always opens the audio output selector."
-      ) {
+      SettingsGroup("Left Button") {
         HStack(spacing: 8) {
           actionChoice("heart.fill", "Like Song", action: .like)
           actionChoice("shuffle", "Shuffle", action: .shuffle)
@@ -382,25 +354,16 @@ struct MinnowSettingsView: View {
         Toggle("Show Album Artwork", isOn: $settings.artwork)
         Divider()
         Toggle("Animate Artwork", isOn: $settings.animateArtwork).disabled(!settings.artwork)
-        note(
-          "Adds gentle motion to the cover image while playing. Video album artwork is not supplied by the desktop players."
-        )
         Divider()
         Toggle("Explicit Tag", isOn: $settings.explicitTag)
         Divider()
         Toggle("Explicit Color Match", isOn: $settings.explicitColor).disabled(
           !settings.explicitTag)
-        note(
-          "Explicit status is available for the connected Spotify account when it matches the desktop track. Music does not expose this status here."
-        )
+        note("Explicit tags need a connected Spotify account.")
         Divider()
         Toggle("Heart Matches Song Color", isOn: $settings.heartSongColor)
       }
-      SettingsGroup(
-        "Waveform",
-        caption:
-          "Live waveform measures the selected player's audio and displays the macOS capture indicator while active."
-      ) {
+      SettingsGroup("Waveform") {
         Toggle("Live Waveform", isOn: $settings.audioReactive)
         Button("Retry Audio Capture") { coordinator.retryCapture() }
         AudioCaptureStatusView(audio: coordinator.session.audio)
@@ -425,15 +388,9 @@ struct MinnowSettingsView: View {
         }
         Divider()
         Toggle("Collapse After Seeking", isOn: $settings.collapseAfterScrub)
-        note(
-          "Playback resuming reveals an automatically hidden island. The Hide menu action keeps it hidden until you choose Show."
-        )
       }
-      SettingsGroup("Equalizer") {
-        Toggle("EQ", isOn: .constant(false)).disabled(true)
-        note(
-          "Deferred: system audio processing needs a separate audio engine. Use the equalizer in your music app for now."
-        )
+      SettingsGroup("Equalizer", comingSoon: true) {
+        Toggle("EQ", isOn: .constant(false))
       }
       SettingsGroup("Spotify Account") {
         LabeledContent("Connection", value: spotify.isConnected ? "Connected" : "Not Connected")
@@ -445,9 +402,7 @@ struct MinnowSettingsView: View {
           .disabled(spotify.isConnecting)
           if spotify.isConnected { Button("Disconnect") { spotify.disconnect() } }
         }
-        note(
-          "Connect for Liked Songs, repeat-one, and explicit labels. Desktop playback and seeking work without sign-in."
-        )
+        note("Needed for Liked Songs, repeat-one and explicit tags.")
       }
     }
   }
@@ -500,13 +455,8 @@ struct MinnowSettingsView: View {
           }
           .frame(height: 96)
           .overlay(IslandPreviewOutline(shape: settings.islandShape).stroke(.white.opacity(0.08)))
-        Text("Appearance changes apply immediately.").font(.caption).foregroundStyle(.secondary)
       }.padding(.vertical, 5)
-      SettingsGroup(
-        "Layout",
-        caption:
-          "Standard keeps your current appearance. Glass Inset places the glass player inside a solid black island."
-      ) {
+      SettingsGroup("Layout") {
         Picker("Island Layout", selection: $settings.appearanceLayout) {
           ForEach(IslandAppearanceLayout.allCases) { layout in
             Text(layout.title).tag(layout)
@@ -516,14 +466,6 @@ struct MinnowSettingsView: View {
         Picker("Island Shape", selection: $settings.islandShape) {
           ForEach(IslandShape.allCases) { shape in Text(shape.title).tag(shape) }
         }.pickerStyle(.segmented)
-        note(
-          "Apple Pill keeps rounded upper corners. Notch flares into the screen's top edge, matching the reference. Shape and material are independent."
-        )
-        if settings.appearanceLayout == .glassInset {
-          note(
-            "The compact island and camera header stay black. The expanded player gets an inset glass panel with a black border."
-          )
-        }
       }
       SettingsGroup(settings.appearanceLayout == .softGradient ? "Gradient" : "Glass") {
         if settings.appearanceLayout == .standard {
@@ -539,9 +481,6 @@ struct MinnowSettingsView: View {
             Spacer()
             Text("More Background")
           }.font(.caption).foregroundStyle(.secondary)
-          note(
-            "Black at the camera header, fading into the wallpaper or windows behind the player. Higher visibility reveals more of the background. System Reduce Transparency keeps the surface opaque."
-          )
         } else {
           SettingsSlider(
             title: settings.appearanceLayout == .glassInset || settings.glass
@@ -552,20 +491,12 @@ struct MinnowSettingsView: View {
             Spacer()
             Text("Dark")
           }.font(.caption).foregroundStyle(.secondary)
-          note(
-            "Native Liquid Glass on macOS 26 and later; blurred material on earlier versions. Controls remain opaque."
-          )
         }
         Toggle("Album Colour Glass", isOn: $settings.notchAlbumGlass)
           .toggleStyle(.switch)
         if settings.appearanceLayout == .standard {
           Divider()
           Toggle("Background Blur", isOn: $settings.backgroundBlur).disabled(settings.glass)
-          note("Glass includes its own blur. Background Blur applies when Liquid Glass is off.")
-        } else if settings.appearanceLayout == .glassInset {
-          note(
-            "Glass Inset includes blur. Your Standard glass and blur preferences are kept when you switch layouts."
-          )
         }
       }
       SettingsGroup("Sizing") {
@@ -581,10 +512,7 @@ struct MinnowSettingsView: View {
             suffix: "pt")
         }
       }
-      SettingsGroup(
-        "Notch Tuning",
-        caption: "Offsets from the size reported by the display. Dimensions use macOS points."
-      ) {
+      SettingsGroup("Notch Tuning") {
         SettingsSlider(
           title: "Notch Width", value: $settings.notchWidthOffset, range: -40...120, suffix: "pt")
         Divider()
@@ -594,11 +522,6 @@ struct MinnowSettingsView: View {
           settings.notchWidthOffset = 0
           settings.notchHeightOffset = 0
         }
-      }
-      SettingsGroup("Motion") {
-        note(
-          "Minnow follows the system Reduce Motion setting for transitions, artwork motion, and waveform animation."
-        )
       }
     }
   }
@@ -670,30 +593,5 @@ private struct AirPodsMonitorStatus: View {
   var body: some View {
     Text(monitor.status).font(.caption).foregroundStyle(.secondary)
       .frame(maxWidth: .infinity, alignment: .leading)
-  }
-}
-
-private struct LockWidgetSettings: View {
-  @ObservedObject var widgets: WidgetServices
-  @ObservedObject var settings: MinnowSettings
-  var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      Toggle("Mac Battery", isOn: $settings.lockBattery)
-      Toggle("Weather", isOn: $settings.lockWeather)
-      HStack {
-        TextField("Latitude", text: $widgets.latitude)
-        TextField("Longitude", text: $widgets.longitude)
-      }
-      Button("Refresh Apple Weather") { widgets.refreshWeather() }
-      Text("Requires WeatherKit-enabled signing. " + widgets.weather).font(.caption)
-      Toggle("Calendar on Lock Screen", isOn: $settings.lockCalendar)
-
-      Toggle("Reminders on Lock Screen", isOn: $settings.lockReminders)
-      Text("Connect and select calendars and reminder lists in Today settings. Lock screen visibility remains opt-in.").font(.caption).foregroundStyle(.secondary)
-      HStack {
-        Button("Start 5-minute Timer") { widgets.timerEnd = .now.addingTimeInterval(300) }
-        Button("Stop Timer") { widgets.timerEnd = nil }
-      }
-    }
   }
 }

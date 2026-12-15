@@ -46,12 +46,11 @@ import Testing
   defer { defaults.removePersistentDomain(forName: suite) }
   let settings = MinnowSettings(defaults: defaults)
   #expect(settings.popupDuration == 2)
-  #expect(settings.showActivities)
+  // Live Activities are pinned off until they ship.
+  #expect(!settings.showActivities)
   settings.popupDuration = 5
-  settings.showActivities = false
   let restored = MinnowSettings(defaults: defaults)
   #expect(restored.popupDuration == 5)
-  #expect(!restored.showActivities)
 }
 
 @Test @MainActor func volumeHUDRefreshesDuringRapidChanges() {

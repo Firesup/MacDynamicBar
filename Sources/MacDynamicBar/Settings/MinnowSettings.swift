@@ -139,7 +139,8 @@ final class MinnowSettings: ObservableObject {
     airPodsPopups = bool("minnowAirPodsPopups", true)
     lowBatteryPopups = bool("minnowLowBatteryPopups", true)
     popupDuration = number("minnowPopupDuration", 2, 1...10)
-    showActivities = bool("minnowShowActivities", true)
+    // shortcut: Live Activities are unfinished and pinned off; read "minnowShowActivities" again once they ship.
+    showActivities = false
     lockScreenPlayer = bool("minnowLockScreenPlayer", false)
     let legacyLockScreenGlass = defaults.object(forKey: "minnowLockScreenGlass") as? Bool
     lockScreenCardAppearance =
