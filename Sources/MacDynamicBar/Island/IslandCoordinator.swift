@@ -128,6 +128,8 @@ final class IslandCoordinator {
   }
   func previewActivity() { activities.preview() }
   func preview(_ kind: IslandPopup.Kind) { submit(.preview(kind)) }
+  /// Opens every visible island so size sliders show their effect live.
+  func previewExpandedSize() { controllers.values.forEach { $0.previewExpanded() } }
 
   private func updatePopupPolicy() {
     let allowed =
