@@ -159,7 +159,7 @@ struct LockScreenScreenFrameReader: NSViewRepresentable {
   }
 }
 
-/// Clear glass as a thick lens: the scene behind the card, frosted and saturated,
+/// Clear glass as a thick lens: the scene behind the card, magnified and sharp,
 /// bent strongly along a bevel at the card's edges, as in the reference.
 struct LockScreenRippleGlass: View {
   var cornerRadius: CGFloat = 26
@@ -174,8 +174,8 @@ struct LockScreenRippleGlass: View {
           Image(decorative: refracted.image, scale: placement?.scale ?? 2)
             .resizable()
             .frame(width: geometry.size.width, height: geometry.size.height)
-          // A faint milky veil, as on frosted glass.
-          Color.white.opacity(0.07)
+          // Dims the refracted scene enough for white text, as in the reference.
+          Color.black.opacity(0.06)
         }
       }
       .task(id: renderKey(size: geometry.size)) { await render(size: geometry.size) }
@@ -288,7 +288,7 @@ enum LockScreenRippleField {
     // Screen-relative, bottom-left origin, matching Core Image.
     let local = card.offsetBy(dx: -screen.minX, dy: -screen.minY)
     // Magnify about the card's centre, like looking through a thick lens.
-    let magnification = 1.04
+    let magnification = 1.4
     let toPixels = pixels.width / max(1, local.width) * magnification
     let cropped = filled
       .transformed(by: CGAffineTransform(translationX: -local.midX, y: -local.midY)
@@ -301,15 +301,11 @@ enum LockScreenRippleField {
     let distortion = CIFilter.displacementDistortion()
     distortion.inputImage = cropped.clampedToExtent()
     distortion.displacementImage = map
-    distortion.scale = Float(pixels.height * 0.14)
-    // Saturation only: no brightness change, which would crush darks in linear light.
-    let vivid = CIFilter.colorControls()
-    vivid.inputImage = distortion.outputImage
-    vivid.saturation = 1.6
+    distortion.scale = Float(pixels.height * 0.28)
     let soften = CIFilter.gaussianBlur()
-    soften.inputImage = vivid.outputImage
-    // Frosted like Canapé/Canopy: the scene reads through as soft colour, edges bent.
-    soften.radius = Float(pixels.height * 0.045)
+    soften.inputImage = distortion.outputImage
+    // Barely softened: the reference lens stays sharp.
+    soften.radius = 0.6
     // No brightness offset here: Core Image works in linear light, where a small
     // subtraction crushes a dark wallpaper to black. The view dims instead.
     guard let output = soften.outputImage?.cropped(to: extent) else { return nil }
