@@ -156,7 +156,7 @@ final class SpotifyAccount: ObservableObject {
   static let shared = SpotifyAccount()
   @Published private(set) var isConnected = false
   @Published private(set) var isConnecting = false
-  @Published private(set) var status = "Connect Spotify to use Liked Songs and repeat-one"
+  @Published private(set) var status = "Not needed for playback. Connect only for Liked Songs."
   private let callback = SpotifyCallbackServer()
   private var tokens: Tokens?
   private var connectTask: Task<Void, Never>?

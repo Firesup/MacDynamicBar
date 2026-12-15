@@ -397,7 +397,7 @@ struct MinnowSettingsView: View {
       SettingsGroup("Equalizer", comingSoon: true) {
         Toggle("EQ", isOn: .constant(false))
       }
-      SettingsGroup("Spotify Account") {
+      SettingsGroup("Spotify Account (Advanced)") {
         LabeledContent("Connection", value: spotify.isConnected ? "Connected" : "Not Connected")
         note(spotify.status)
         HStack {
@@ -407,7 +407,7 @@ struct MinnowSettingsView: View {
           .disabled(spotify.isConnecting)
           if spotify.isConnected { Button("Disconnect") { spotify.disconnect() } }
         }
-        note("Needed for Liked Songs, repeat-one and explicit tags.")
+        note("Optional. Only needed for Liked Songs and explicit tags.")
       }
     }
   }

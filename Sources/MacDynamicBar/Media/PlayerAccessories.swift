@@ -32,6 +32,8 @@ final class PlayerAccessories: ObservableObject {
   private var revision = 0
   private var refreshTask: Task<Void, Never>?
   private var actionTask: Task<Void, Never>?
+  private var localRepeat = false
+  private var repeatTask: Task<Void, Never>?
   private var subscriptions = Set<AnyCancellable>()
 
   init(player: MediaPlayer, account: SpotifyAccount = .shared) {
@@ -39,6 +41,7 @@ final class PlayerAccessories: ObservableObject {
     self.account = account
     player.$captureTarget.sink { [weak self] target in
       guard let self else { return }
+      defer { self.scheduleLocalRepeat() }
       let id = player.track?.id
       guard self.source != target.source || self.trackID != id else { return }
       self.source = target.source
@@ -54,6 +57,7 @@ final class PlayerAccessories: ObservableObject {
     revision += 1
     refreshTask?.cancel()
     actionTask?.cancel()
+    repeatTask?.cancel()
     subscriptions.removeAll()
   }
 
@@ -73,9 +77,9 @@ final class PlayerAccessories: ObservableObject {
     }
   }
 
-  func canUse(_ action: PlayerAction, allowsConnectionPrompt: Bool = true) -> Bool {
+  func canUse(_ action: PlayerAction) -> Bool {
     guard player.canControlPlayback, !busy else { return false }
-    if source == .spotify, action != .shuffle, !account.isConnected { return allowsConnectionPrompt }
+    if usesLocalRepeat, action == .like { return false }
     switch action {
     case .like: return liked != nil
     case .shuffle: return shuffled != nil
@@ -84,8 +88,8 @@ final class PlayerAccessories: ObservableObject {
   }
 
   func help(for action: PlayerAction) -> String {
-    if source == .spotify, action != .shuffle, !account.isConnected {
-      return "Connect Spotify to use \(action.title). Right-click to choose another action."
+    if usesLocalRepeat, action == .like {
+      return "Liked Songs needs a connected Spotify account (Settings → Media → Spotify Account). Right-click to choose another action."
     }
     return action.title + ". Right-click to customize."
   }
@@ -119,6 +123,7 @@ final class PlayerAccessories: ObservableObject {
           let result = try await self.run(Self.spotifyShuffleScript)
           guard version == self.revision else { return }
           self.shuffled = result.booleanValue
+          if !self.account.isConnected { self.repeatOne = self.localRepeat }
           if self.account.isConnected {
             let details = try await self.account.playbackDetails()
             guard version == self.revision else { return }
@@ -142,10 +147,13 @@ final class PlayerAccessories: ObservableObject {
     }
   }
 
-  func perform(_ action: PlayerAction, allowsConnectionPrompt: Bool = true) {
-    guard canUse(action, allowsConnectionPrompt: allowsConnectionPrompt), let source else { return }
-    if source == .spotify, action != .shuffle, !account.isConnected {
-      account.showConnectionPrompt()
+  func perform(_ action: PlayerAction) {
+    guard canUse(action), let source else { return }
+    if usesLocalRepeat, action != .shuffle {
+      guard action == .replay else { return }
+      localRepeat.toggle()
+      repeatOne = localRepeat
+      scheduleLocalRepeat()
       return
     }
     let id = trackID
@@ -215,6 +223,23 @@ final class PlayerAccessories: ObservableObject {
     }
   }
 
+  // Without a Spotify sign-in, repeat-one is done here over AppleScript.
+  private var usesLocalRepeat: Bool { source == .spotify && !account.isConnected }
+
+  // shortcut: restarts the song ~0.5 s before it ends rather than true repeat-one; the signed-in path does the real thing.
+  private func scheduleLocalRepeat() {
+    repeatTask?.cancel()
+    guard usesLocalRepeat, localRepeat, player.isPlaying, let target = player.seekTarget else { return }
+    let remaining = player.duration - player.playbackPosition(at: .now) - 0.5
+    guard remaining > 0 else { return }
+    repeatTask = Task { @MainActor [weak self] in
+      // Re-read Spotify's real position near the end, since seeks made in Spotify may not notify us.
+      try? await Task.sleep(for: .seconds(remaining > 3 ? remaining - 2 : remaining))
+      guard !Task.isCancelled, let self else { return }
+      if remaining > 3 { self.player.refresh() } else { self.player.seek(to: 0, expected: target) }
+    }
+  }
+
   static func validSpotifyURI(_ value: String) -> Bool {
     let prefix = "spotify:track:"
     guard value.hasPrefix(prefix) else { return false }
@@ -265,7 +290,7 @@ struct PlayerActionButton: View {
   private var action: PlayerAction { settings.leftAction }
   private var isOnLockScreen: Bool { lockScreenAuthorization != nil }
   private var canUse: Bool {
-    accessories.canUse(action, allowsConnectionPrompt: !isOnLockScreen)
+    accessories.canUse(action)
   }
 
   var body: some View {
@@ -291,7 +316,7 @@ struct PlayerActionButton: View {
   private var button: some View {
     Button {
       guard lockScreenAuthorization?() ?? true else { return }
-      accessories.perform(action, allowsConnectionPrompt: !isOnLockScreen)
+      accessories.perform(action)
     } label: {
       Image(systemName: accessories.symbol(for: action))
         .font(.system(size: 20, weight: isOnLockScreen ? .bold : .semibold))
