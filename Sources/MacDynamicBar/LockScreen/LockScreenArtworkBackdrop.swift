@@ -201,10 +201,6 @@ struct LockScreenArtworkBackdrop: View {
   private let meshColors: [Color]
   @State private var rendered: (identity: ObjectIdentifier, image: CGImage)?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  /// macOS hides the avatar and password field when the lock screen is idle, so
-  /// the backdrop covers everything until a key press or pointer movement.
-  @State private var showsLogin = false
-
   init(artwork: NSImage) {
     identity = ObjectIdentifier(artwork)
     let bitmap = LockScreenArtwork.bestBitmap(artwork)
@@ -236,42 +232,13 @@ struct LockScreenArtworkBackdrop: View {
             .clipped()
         }
       }
-      // The backdrop covers loginwindow, so a feathered opening over the
-      // authentication cluster keeps the native avatar, prompt and password visible.
-      .mask {
-        ZStack {
-          Rectangle()
-          // Tight openings around each native element. loginwindow lays them out
-          // at fixed point sizes from the bottom edge (measured on a 1470 x 956 pt
-          // display): avatar, name/password field (with help button), prompt.
-          let midX = geometry.size.width / 2, bottom = geometry.size.height
-          ZStack {
-            Circle().frame(width: 58, height: 58).position(x: midX, y: bottom - 141)
-            Capsule().frame(width: 214, height: 34).position(x: midX + 8, y: bottom - 91)
-            Capsule().frame(width: 182, height: 22).position(x: midX, y: bottom - 62)
-          }
-          .blur(radius: 8)
-          .opacity(showsLogin ? 1 : 0)
-          .blendMode(.destinationOut)
-        }
-        .compositingGroup()
-      }
+      // Covers the whole screen, login included: collapsing the artwork reveals
+      // the native login controls again for unlocking.
       .overlay { LockScreenClock(size: geometry.size) }
     }
     .ignoresSafeArea()
     .accessibilityHidden(true)
     .allowsHitTesting(false)
-    .task {
-      while !Task.isCancelled {
-        // Any HID input in the last 3 s: the native login UI is showing.
-        let idle = CGEventSource.secondsSinceLastEventType(
-          .hidSystemState, eventType: CGEventType(rawValue: ~0)!)
-        if (idle < 3) != showsLogin {
-          withAnimation(.easeInOut(duration: 0.35)) { showsLogin = idle < 3 }
-        }
-        try? await Task.sleep(for: .milliseconds(250))
-      }
-    }
     .task(id: identity) {
       LockScreenGlassSource.shared.expanded = true
       if #available(macOS 15, *), meshColors.count == 12 {
